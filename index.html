@@ -7597,15 +7597,16 @@
                 const ct  = [g.color, g.talle].filter(Boolean).join(' · ');
                 const tag = g.u > 1 ? `<span class="pu-tag pack">×${g.u}</span>`
                           : g.conj ? '<span class="pu-tag conj">conjunto</span>' : '';
-                // · carrito con varios artículos → total de la fila (y c/u chiquito si son 2+ unidades)
-                // · si no → solo el c/u cuando son 2+ unidades (×2, X3, conjunto del mismo artículo)
+                // Abajo siempre precio POR UNIDAD (el total va solo arriba, en el carrito):
+                // · 2+ unidades (×2, X3, conjunto del mismo artículo) → "c/u $X", sin el total de la fila
+                // · 1 unidad en un carrito con varios artículos → su precio (= c/u)
+                // · conjunto de artículos distintos en un carrito con varios → "conjunto $X" (no se puede partir)
                 const conCu = g.cu > 0 && (g.u > 1 || g.conj);
                 let precio = '';
-                if (verPrecios && g.pago > 0) {
-                    const pre = g.conj ? '<small>conjunto</small>' : conCu ? `<small>c/u ${_fmtPesos(g.cu)}</small>` : '';
-                    precio = `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${pre}${_fmtPesos(g.pago)}</span>`;
-                } else if (conCu && !(verPrecios && g.conj)) {
+                if (conCu) {
                     precio = `<span class="pu-precio" title="Precio por unidad, sin el envío"><small>c/u</small>${_fmtPesos(g.cu)}</span>`;
+                } else if (verPrecios && g.pago > 0) {
+                    precio = `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${g.conj ? '<small>conjunto</small>' : ''}${_fmtPesos(g.pago)}</span>`;
                 }
                 const cls = F ? (coincide(g) ? ' fdi-match' : ' fdi-otro') : '';
                 filasHtml += `<div class="fdi-prod${cls}">${_fdThumb(g.sku, imgMap)}` +
