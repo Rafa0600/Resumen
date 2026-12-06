@@ -1761,7 +1761,25 @@
         .pu-head { display:flex; justify-content:space-between; align-items:baseline; font-size:12px; color:var(--muted-2); margin-bottom:5px; }
         .pu-head b { color:var(--yellow); font-family:'Space Mono',monospace; font-size:13px; }
         .pu-head-r { white-space:nowrap; }
-        .pu-head .pu-monto { color:var(--green); font-family:'Space Mono',monospace; font-size:13px; font-weight:700; margin-right:10px; }
+        .pu-head .pu-monto { color:var(--green); font-family:'Space Mono',monospace; font-size:16px; font-weight:700; margin-right:6px; letter-spacing:-.3px; }
+        .pu-precio { font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:var(--green); flex-shrink:0; }
+        .pu-precio small { font-weight:400; color:var(--muted); font-size:10px; margin-right:4px; }
+        /* M = Mikra (verde) · C = Chaya (rosa), antes del número de venta */
+        .pu-cta { display:inline-block; min-width:17px; padding:0 3px; margin-right:5px; border-radius:4px; text-align:center;
+                  font-family:'Space Mono',monospace; font-size:11px; font-weight:800; line-height:16px; color:#0b0d12; vertical-align:1px; }
+        .pu-cta.m { background:var(--green); }
+        .pu-cta.c { background:#ff5ea8; }
+        /* Detalle filtrado por un artículo (mantener apretado en 📊 Resumen) */
+        .fd-filtro { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; margin:0 0 10px; border-radius:10px;
+                     background:rgba(0,230,118,0.08); border:1px solid rgba(0,230,118,0.35); font-size:12px; color:var(--muted-2); }
+        .fd-filtro-txt { flex:1; min-width:0; }
+        .fd-filtro-txt b { color:var(--text); font-size:13px; }
+        .fd-filtro-txt .fd-filtro-plata { color:var(--green); font-family:'Space Mono',monospace; font-weight:700; }
+        .fd-filtro button { flex-shrink:0; background:var(--surface-2); color:var(--text); border:1px solid var(--border);
+                            border-radius:8px; padding:4px 9px; font-size:12px; cursor:pointer; }
+        .fdi-prod.fdi-match { background:rgba(0,230,118,0.10); border-radius:6px; margin:0 -4px; padding:3px 4px; }
+        .fdi-prod.fdi-otro { opacity:.4; }
+        .fd-res-row, .fd-res-color { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
         .pu-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:3px 0; font-size:12px; }
         .pu-name { flex:1; min-width:0; color:var(--text); }
         .pu-u { font-family:'Space Mono',monospace; font-size:11px; color:var(--muted); flex-shrink:0; }
@@ -4843,6 +4861,8 @@
         window._readyDesglose = {};
         window._printedDesglose = {};
         resultados.forEach(r => {
+            [r.readyFlexDetalle, r.readyColectaDetalle, r.printedFlexDetalle, r.printedColectaDetalle]
+                .forEach(a => (a || []).forEach(d => { d._cuenta = r.cuenta.nombre; }));
             window._readyDesglose[r.cuenta.nombre + ':flex']      = r.readyFlexDetalle      || [];
             window._readyDesglose[r.cuenta.nombre + ':colecta']   = r.readyColectaDetalle   || [];
             window._printedDesglose[r.cuenta.nombre + ':flex']    = r.printedFlexDetalle    || [];
@@ -7054,6 +7074,39 @@
             }
         });
 
+        // Resumen: MANTENER apretado un artículo (o un color) → Detalle filtrado por ese artículo.
+        // El click que sigue al soltar se traga (si no, abría colores o copiaba el nº de venta).
+        {
+            const lista = document.getElementById('flexDesgloseList');
+            let lpT = null, lpXY = null, lpHecho = false;
+            const lpCancel = () => { clearTimeout(lpT); lpT = null; };
+            lista.addEventListener('pointerdown', e => {
+                lpHecho = false; lpCancel();
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                const el = e.target.closest('.fd-res-color, .fd-res-row');
+                if (!el) return;
+                lpXY = [e.clientX, e.clientY];
+                lpT = setTimeout(() => {
+                    lpT = null;
+                    const art = el.closest('.fd-res-item')?.querySelector('.fd-res-row')?.dataset.art;
+                    if (art == null) return;
+                    lpHecho = true;
+                    try { navigator.vibrate && navigator.vibrate(30); } catch (er) {}
+                    filtrarDesglosePorArticulo(art, el.classList.contains('fd-res-color') ? el.dataset.color : null);
+                }, 500);
+            });
+            lista.addEventListener('pointermove', e => {
+                if (lpT && lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) lpCancel();
+            });
+            ['pointerup', 'pointercancel'].forEach(ev => lista.addEventListener(ev, lpCancel));
+            lista.addEventListener('contextmenu', e => {
+                if (lpHecho || e.target.closest('.fd-res-color, .fd-res-row')) e.preventDefault();
+            });
+            lista.addEventListener('click', e => {
+                if (lpHecho) { lpHecho = false; e.stopImmediatePropagation(); e.preventDefault(); }
+            }, true);
+        }
+
         // Resumen: tocar artículo → colores; tocar color → talles
         document.getElementById('flexDesgloseList').addEventListener('click', e => {
             // Color → talles
@@ -7294,11 +7347,14 @@
         const packMap = _getPackMap();
         const comps = (sku && packMap) ? packMap[sku] : null;
         const cant = prod?.cantidad || 1;
+        const pago = prod?.precio > 0 ? prod.precio * cant : null;   // lo pagado por esta línea, sin envío
         if (comps && comps.length > 1) {
-            // CONJUNTO (2+ componentes distintos): una fila por componente, cada uno con su SKU/imagen
-            return comps.map(cs => {
+            // CONJUNTO (2+ componentes distintos): una fila por componente, cada uno con su SKU/imagen.
+            // El precio es del conjunto entero → va en el primer componente (los otros, 0).
+            return comps.map((cs, i) => {
                 const e = catalog?.bySku?.[String(cs)] || {};
-                return { sku: String(cs), nombre: e.titulo || String(cs), color: e.color || '', talle: e.talle || '', cantidad: cant, mult: 1, tipo: 'conjunto' };
+                return { sku: String(cs), nombre: e.titulo || String(cs), color: e.color || '', talle: e.talle || '', cantidad: cant, mult: 1, tipo: 'conjunto',
+                         pago: pago == null ? null : (i === 0 ? pago : 0) };
             });
         }
         if (comps && comps.length === 1) {
@@ -7308,12 +7364,12 @@
             const base = String(comps[0]);
             const e = catalog?.bySku?.[base] || {};
             const mult = _packMult(prod, catalog);
-            return [{ sku: base, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: 'multipack' }];
+            return [{ sku: base, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: 'multipack', pago }];
         }
         // Sin entrada en packMap → artículo normal (o multipack detectado por título del catálogo)
         const e = catalog?.bySku?.[sku] || {};
         const mult = _packMult(prod, catalog);
-        return [{ sku, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: mult > 1 ? 'multipack' : 'normal' }];
+        return [{ sku, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: mult > 1 ? 'multipack' : 'normal', pago }];
     }
 
     // Orden de talles (igual que el userscript PRINCIPAL): XS<S<M<L<XL<2XL<3XL; numéricos por su número.
@@ -7332,8 +7388,8 @@
             const key = `${f.sku}|${f.nombre}|${f.color}|${f.talle}`;
             const u = (f.cantidad || 1) * (f.mult || 1);
             const ex = grp.get(key);
-            if (ex) { ex.u += u; ex.conj = ex.conj || f.tipo === 'conjunto'; }
-            else grp.set(key, { sku: f.sku, nombre: f.nombre, color: f.color, talle: f.talle, u, conj: f.tipo === 'conjunto' });
+            if (ex) { ex.u += u; ex.conj = ex.conj || f.tipo === 'conjunto'; if (f.pago != null) ex.pago = (ex.pago || 0) + f.pago; }
+            else grp.set(key, { sku: f.sku, nombre: f.nombre, color: f.color, talle: f.talle, u, conj: f.tipo === 'conjunto', pago: f.pago ?? null });
         });
         return [...grp.values()].sort((a, b) => {
             const t = (a.nombre || '').localeCompare(b.nombre || '', 'es'); if (t) return t;
@@ -7424,13 +7480,15 @@
         const montos = detalle.map(_montoVenta).filter(m => m != null);
         const totMonto = montos.reduce((a, m) => a + m, 0);
         const montoTxt = totMonto > 0
-            ? ` · <span style="color:var(--green)">${_fmtPesos(totMonto)}</span> <span class="fd-muted">(prom. ${_fmtPesos(totMonto / montos.length)})</span>` : '';
+            ? `<div style="margin-top:3px"><span style="color:var(--green);font-family:'Space Mono',monospace;font-size:18px;font-weight:700">${_fmtPesos(totMonto)}</span>` +
+              ` <span class="fd-muted">· prom. ${_fmtPesos(totMonto / montos.length)} por venta</span></div>` : '';
 
         document.getElementById('flexDesgloseTitle').innerHTML =
             `${tipoLabel} ${escHtml(nombre)} · ${estadoLabel}<div class="fd-modal-title-sub">${totalPaquetes} paquetes · ${totalUnidades} unidades` +
             `${nProc ? ` · <span style="color:var(--orange)">⏳ ${nProc} en procesamiento</span>` : ''}${montoTxt}</div>`;
 
         window._desgloseState = { ordenado, catalog, hasCatalog, esImpresos, tipo };
+        window._desgloseFiltro = null;
         setDesgloseVista(vista === 'resumen' ? 'resumen' : 'detalle'); // no recuerda la última elección
         document.getElementById('flexDesgloseModal').classList.add('open');
     };
@@ -7438,6 +7496,7 @@
     // Toggle Detalle / Resumen dentro del modal de desglose.
     window.setDesgloseVista = function(vista) {
         window._desgloseVista = vista;
+        if (vista === 'resumen') window._desgloseFiltro = null;
         const st = window._desgloseState;
         if (!st) return;
         const bd = document.getElementById('fdToggleDetalle');
@@ -7447,6 +7506,16 @@
         document.getElementById('flexDesgloseList').innerHTML =
             (vista === 'resumen') ? _desgloseResumenHTML(st) : _desgloseDetalleHTML(st);
     };
+
+    // 📊 Resumen → MANTENER apretado un artículo (o uno de sus colores) → 📋 Detalle con SOLO las
+    // ventas que lo tienen, para ver cuánto pagó cada uno. ✕ vuelve al Resumen.
+    window.filtrarDesglosePorArticulo = function(art, color) {
+        window._desgloseFiltro = { art, color: color == null ? null : color };
+        setDesgloseVista('detalle');
+        const lista = document.getElementById('flexDesgloseList');
+        if (lista) { lista.scrollTop = 0; if (lista.parentElement) lista.parentElement.scrollTop = 0; }
+    };
+    window.quitarFiltroDesglose = function() { setDesgloseVista('resumen'); };
 
     // Lo que pagó el comprador por los artículos de la venta, SIN el envío (unit_price × cantidad de
     // cada artículo de ML; en un pack suma todas sus órdenes). Sin tecnología (SKU 5…), igual que el
@@ -7478,6 +7547,10 @@
             html += `<div class="fd-empty">${esImpresos ? 'No hay impresos pendientes 🎉' : 'No hay paquetes para imprimir 🎉'}</div>`;
             return html;
         }
+        const F = window._desgloseFiltro;
+        const coincide = g => !!F && (g.nombre || '—') === F.art &&
+            (F.color == null || (F.color === '—' ? !g.color : g.color === F.color));
+        const fx = { ventas: 0, u: 0, plata: 0, cu: [], mixto: 0 };   // totales del artículo filtrado
         ordenado.forEach(d => {
             const hora    = fmtHoraDesglose(d.date);
             const orderId = d.orderId ? String(d.orderId) : '';
@@ -7488,6 +7561,24 @@
             const filas = _agruparOrdenarFilas((d.productos || []).flatMap(p => _desglosarProducto(p, catalog)))
                 .filter(g => !_esTecSku(g.sku));
             if (!filas.length) return; // pedido 100% tecnología → no se muestra
+            if (F) {
+                const m = filas.filter(coincide);
+                if (!m.length) return;   // esta venta no tiene el artículo filtrado
+                fx.ventas++;
+                m.forEach(g => { fx.u += g.u || 0; });
+                // Plata por publicación (antes de agrupar): si TODA la publicación es el artículo
+                // filtrado (normal, X2/X3 o conjunto de colores del mismo) cuenta entera y da su c/u;
+                // un conjunto con OTRO artículo no se puede partir → se cuenta aparte, sin plata.
+                (d.productos || []).forEach(p => {
+                    const rs = _desglosarProducto(p, catalog).filter(g => !_esTecSku(g.sku));
+                    const hit = rs.filter(coincide);
+                    if (!hit.length || !(p.precio > 0)) return;
+                    if (hit.length < rs.length) { fx.mixto++; return; }
+                    const pago = p.precio * (p.cantidad || 1);
+                    const u = rs.reduce((a, g) => a + (g.cantidad || 1) * (g.mult || 1), 0) || 1;
+                    fx.plata += pago; fx.cu.push(pago / u);
+                });
+            }
             const totU = filas.reduce((s, g) => s + (g.u || 0), 0);
             const monto = _montoVenta(d);
             let filasHtml = '';
@@ -7495,11 +7586,17 @@
                 const ct  = [g.color, g.talle].filter(Boolean).join(' · ');
                 const tag = g.u > 1 ? `<span class="pu-tag pack">×${g.u}</span>`
                           : g.conj ? '<span class="pu-tag conj">conjunto</span>' : '';
-                filasHtml += `<div class="fdi-prod">${_fdThumb(g.sku, imgMap)}` +
+                const cu = !(g.pago > 0) ? '' : g.conj ? '<small>conjunto</small>'
+                         : g.u > 1 ? `<small>c/u ${_fmtPesos(g.pago / g.u)}</small>` : '';
+                const precio = g.pago > 0 ? `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${cu}${_fmtPesos(g.pago)}</span>` : '';
+                const cls = F ? (coincide(g) ? ' fdi-match' : ' fdi-otro') : '';
+                filasHtml += `<div class="fdi-prod${cls}">${_fdThumb(g.sku, imgMap)}` +
                     `<span class="pu-name">${escHtml(g.nombre)}${ct ? ` · <span class="fd-name-sub">${escHtml(ct)}</span>` : ''} ${tag}</span>` +
-                    `<span class="pu-u">${g.u}u</span></div>`;
+                    precio + `<span class="pu-u">${g.u}u</span></div>`;
             });
-            const headNum = orderId ? `#${escHtml(orderId)}` : 'sin nº';
+            const cta = d._cuenta === 'Mikra' ? '<span class="pu-cta m" title="Mikra">M</span>'
+                      : d._cuenta === 'Chaya' ? '<span class="pu-cta c" title="Chaya">C</span>' : '';
+            const headNum = cta + (orderId ? `#${escHtml(orderId)}` : 'sin nº');
             html += `<div class="pu-order${clickCls}"${orderAttr}${titleAttr}>` +
                 `<div class="pu-head"><span>${headNum}${hora ? ` <span class="fd-muted" style="font-weight:400">· ${escHtml(hora)}</span>` : ''} ${iconDe(d)}` +
                 `${d._proc ? `<span class="pu-tag proc">⏳ ${_procDia(d._proc)}</span>` : ''}</span>` +
@@ -7507,6 +7604,21 @@
                 filasHtml +
             `</div>`;
         });
+        if (F) {
+            const quien = escHtml(F.art) + (F.color != null ? ` · <span class="fd-name-sub">${escHtml(F.color === '—' ? 'sin color' : F.color)}</span>` : '');
+            let cuTxt = '';
+            if (fx.cu.length) {
+                const mn = Math.min(...fx.cu), mx = Math.max(...fx.cu);
+                cuTxt = Math.round(mn) === Math.round(mx) ? ` · c/u ${_fmtPesos(mn)}` : ` · c/u de ${_fmtPesos(mn)} a ${_fmtPesos(mx)}`;
+            }
+            const plata = fx.plata > 0 ? ` · <span class="fd-filtro-plata">${_fmtPesos(fx.plata)}</span>` : '';
+            html = `<div class="fd-filtro"><div class="fd-filtro-txt">🔎 <b>${quien}</b><br>` +
+                `${fx.ventas} venta${fx.ventas === 1 ? '' : 's'} · ${fx.u} u${plata}${cuTxt}` +
+                `${fx.mixto ? `<br><span class="fd-muted">+ ${fx.mixto} en conjunto con otro ${F.color != null ? 'color o artículo' : 'artículo'} (no se suman: el precio es del conjunto)</span>` : ''}</div>` +
+                `<button onclick="quitarFiltroDesglose()" title="Volver al Resumen">✕</button></div>` +
+                (fx.ventas ? html : `<div class="fd-empty">Ninguna venta con ese artículo</div>`);
+            return html;
+        }
         if (!html) html = `<div class="fd-empty">Sin artículos para mostrar</div>`;
         return html;
     }
@@ -7528,14 +7640,14 @@
                 ).join('') + '</div>';
             }
             return `<div class="fd-res-color-wrap${hasTalles ? ' fd-res-color-exp' : ''}">` +
-                `<div class="fd-res-color"><div class="fd-res-cbar" style="width:${cp}%"></div>` +
+                `<div class="fd-res-color" data-color="${escHtml(cn)}"><div class="fd-res-cbar" style="width:${cp}%"></div>` +
                 _fdThumb(ce.sku, imgMap) +
                 `<span class="fd-res-cname">${escHtml(cn)}${hasTalles ? ' <span class="fd-res-caret">▸</span>' : ''}</span>` +
                 `<span class="fd-res-cqty">${ce.u}</span></div>` +
                 talleHtml + `</div>`;
         }).join('') + '</div>';
         return `<div class="fd-res-item">` +
-            `<div class="fd-res-row fd-res-exp"><div class="fd-res-bar" style="width:${pct}%"></div>` +
+            `<div class="fd-res-row fd-res-exp" data-art="${escHtml(nombre)}"><div class="fd-res-bar" style="width:${pct}%"></div>` +
                 _fdThumb(e.sku, imgMap) +
                 `<span class="fd-res-name">${escHtml(nombre)}${caret}</span>` +
                 `<span class="fd-res-qty">${e.u}</span></div>` +
