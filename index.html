@@ -1762,7 +1762,7 @@
         .pu-head b { color:var(--yellow); font-family:'Space Mono',monospace; font-size:13px; }
         .pu-head-r { white-space:nowrap; }
         .pu-head .pu-monto { color:var(--green); font-family:'Space Mono',monospace; font-size:16px; font-weight:700; margin-right:6px; letter-spacing:-.3px; }
-        .pu-precio { font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:var(--green); flex-shrink:0; }
+        .pu-precio { font-family:inherit; font-size:12.5px; font-weight:800; color:rgba(0,230,118,0.72); flex-shrink:0; }
         .pu-precio small { font-weight:400; color:var(--muted); font-size:10px; margin-right:4px; }
         /* M = Mikra (verde) · C = Chaya (rosa), antes del número de venta */
         .pu-cta { display:inline-block; min-width:17px; padding:0 3px; margin-right:5px; border-radius:4px; text-align:center;
@@ -7582,13 +7582,16 @@
             const totU = filas.reduce((s, g) => s + (g.u || 0), 0);
             const monto = _montoVenta(d);
             let filasHtml = '';
+            // Precio por artículo solo si el carrito tiene 2+ artículos con precio: con uno solo
+            // (o un conjunto solo) es el mismo número que el total de arriba → no repetirlo.
+            const verPrecios = filas.filter(g => g.pago > 0).length >= 2;
             filas.forEach(g => {
                 const ct  = [g.color, g.talle].filter(Boolean).join(' · ');
                 const tag = g.u > 1 ? `<span class="pu-tag pack">×${g.u}</span>`
                           : g.conj ? '<span class="pu-tag conj">conjunto</span>' : '';
                 const cu = !(g.pago > 0) ? '' : g.conj ? '<small>conjunto</small>'
                          : g.u > 1 ? `<small>c/u ${_fmtPesos(g.pago / g.u)}</small>` : '';
-                const precio = g.pago > 0 ? `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${cu}${_fmtPesos(g.pago)}</span>` : '';
+                const precio = verPrecios && g.pago > 0 ? `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${cu}${_fmtPesos(g.pago)}</span>` : '';
                 const cls = F ? (coincide(g) ? ' fdi-match' : ' fdi-otro') : '';
                 filasHtml += `<div class="fdi-prod${cls}">${_fdThumb(g.sku, imgMap)}` +
                     `<span class="pu-name">${escHtml(g.nombre)}${ct ? ` · <span class="fd-name-sub">${escHtml(ct)}</span>` : ''} ${tag}</span>` +
