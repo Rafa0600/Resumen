@@ -7351,11 +7351,15 @@
         if (comps && comps.length > 1) {
             // CONJUNTO (2+ componentes distintos): una fila por componente, cada uno con su SKU/imagen.
             // El precio es del conjunto entero → va en el primer componente (los otros, 0).
-            return comps.map((cs, i) => {
+            const filasC = comps.map((cs, i) => {
                 const e = catalog?.bySku?.[String(cs)] || {};
                 return { sku: String(cs), nombre: e.titulo || String(cs), color: e.color || '', talle: e.talle || '', cantidad: cant, mult: 1, tipo: 'conjunto',
                          pago: pago == null ? null : (i === 0 ? pago : 0) };
             });
+            const mismoArt = new Set(filasC.map(f => f.nombre)).size === 1;
+            const cuC = (pago != null && mismoArt) ? pago / (cant * comps.length) : null;
+            filasC.forEach(f => { f.cu = cuC; });
+            return filasC;
         }
         if (comps && comps.length === 1) {
             // MULTIPACK (X2/X3 del MISMO ítem): descifrar al SKU BASE del packMap.
@@ -7364,12 +7368,14 @@
             const base = String(comps[0]);
             const e = catalog?.bySku?.[base] || {};
             const mult = _packMult(prod, catalog);
-            return [{ sku: base, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: 'multipack', pago }];
+            return [{ sku: base, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: 'multipack', pago,
+                      cu: pago != null ? pago / (cant * (mult || 1)) : null }];
         }
         // Sin entrada en packMap → artículo normal (o multipack detectado por título del catálogo)
         const e = catalog?.bySku?.[sku] || {};
         const mult = _packMult(prod, catalog);
-        return [{ sku, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: mult > 1 ? 'multipack' : 'normal', pago }];
+        return [{ sku, nombre: e.titulo || prod?.titulo || '—', color: e.color || '', talle: e.talle || '', cantidad: cant, mult, tipo: mult > 1 ? 'multipack' : 'normal', pago,
+                  cu: pago != null ? pago / (cant * (mult || 1)) : null }];
     }
 
     // Orden de talles (igual que el userscript PRINCIPAL): XS<S<M<L<XL<2XL<3XL; numéricos por su número.
@@ -7388,9 +7394,11 @@
             const key = `${f.sku}|${f.nombre}|${f.color}|${f.talle}`;
             const u = (f.cantidad || 1) * (f.mult || 1);
             const ex = grp.get(key);
-            if (ex) { ex.u += u; ex.conj = ex.conj || f.tipo === 'conjunto'; if (f.pago != null) ex.pago = (ex.pago || 0) + f.pago; }
-            else grp.set(key, { sku: f.sku, nombre: f.nombre, color: f.color, talle: f.talle, u, conj: f.tipo === 'conjunto', pago: f.pago ?? null });
+            const cuSum = f.cu != null ? f.cu * u : 0, cuU = f.cu != null ? u : 0;
+            if (ex) { ex.u += u; ex.conj = ex.conj || f.tipo === 'conjunto'; if (f.pago != null) ex.pago = (ex.pago || 0) + f.pago; ex.cuSum += cuSum; ex.cuU += cuU; }
+            else grp.set(key, { sku: f.sku, nombre: f.nombre, color: f.color, talle: f.talle, u, conj: f.tipo === 'conjunto', pago: f.pago ?? null, cuSum, cuU });
         });
+        grp.forEach(g => { g.cu = (g.cuU && g.cuU === g.u) ? g.cuSum / g.cuU : null; });
         return [...grp.values()].sort((a, b) => {
             const t = (a.nombre || '').localeCompare(b.nombre || '', 'es'); if (t) return t;
             const ta = _talleOrder(a.talle), tb = _talleOrder(b.talle); if (ta !== tb) return ta - tb;
@@ -7589,9 +7597,16 @@
                 const ct  = [g.color, g.talle].filter(Boolean).join(' · ');
                 const tag = g.u > 1 ? `<span class="pu-tag pack">×${g.u}</span>`
                           : g.conj ? '<span class="pu-tag conj">conjunto</span>' : '';
-                const cu = !(g.pago > 0) ? '' : g.conj ? '<small>conjunto</small>'
-                         : g.u > 1 ? `<small>c/u ${_fmtPesos(g.pago / g.u)}</small>` : '';
-                const precio = verPrecios && g.pago > 0 ? `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${cu}${_fmtPesos(g.pago)}</span>` : '';
+                // · carrito con varios artículos → total de la fila (y c/u chiquito si son 2+ unidades)
+                // · si no → solo el c/u cuando son 2+ unidades (×2, X3, conjunto del mismo artículo)
+                const conCu = g.cu > 0 && (g.u > 1 || g.conj);
+                let precio = '';
+                if (verPrecios && g.pago > 0) {
+                    const pre = g.conj ? '<small>conjunto</small>' : conCu ? `<small>c/u ${_fmtPesos(g.cu)}</small>` : '';
+                    precio = `<span class="pu-precio" title="Lo que pagó por este artículo, sin el envío">${pre}${_fmtPesos(g.pago)}</span>`;
+                } else if (conCu && !(verPrecios && g.conj)) {
+                    precio = `<span class="pu-precio" title="Precio por unidad, sin el envío"><small>c/u</small>${_fmtPesos(g.cu)}</span>`;
+                }
                 const cls = F ? (coincide(g) ? ' fdi-match' : ' fdi-otro') : '';
                 filasHtml += `<div class="fdi-prod${cls}">${_fdThumb(g.sku, imgMap)}` +
                     `<span class="pu-name">${escHtml(g.nombre)}${ct ? ` · <span class="fd-name-sub">${escHtml(ct)}</span>` : ''} ${tag}</span>` +
