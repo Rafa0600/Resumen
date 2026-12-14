@@ -690,6 +690,25 @@
             margin-left: 1px;
         }
         .card-horario.expandible.open .hor-chevron { transform: rotate(180deg); }
+        /* Colecta de hoy (panel "Detalle de colectas" de ML, lo sube el script ML Sync) */
+        .card-horario.col-2l { flex-direction: column; align-items: flex-end; gap: 1px; }
+        .card-horario b.col-extra { color: var(--orange); }
+        .card-horario b.col-encamino { color: var(--green); }
+        .card-horario b.col-cancel { color: #ff6b6b; }
+        .col-chip-l2 { font-size: 10.5px; color: #ff6b6b; letter-spacing: .2px; }
+        .col-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+                   box-shadow: 0 0 0 3px rgba(0,230,118,.18); margin-right: 2px; }
+        .col-hoy { border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); border-radius: 10px;
+                   padding: 9px 10px; margin: 0 0 10px; font-size: 12px; color: var(--text); white-space: normal; }
+        .col-hoy-t { font-size: 10px; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 6px; }
+        .col-row { margin: 3px 0; line-height: 1.35; }
+        .col-sub { color: var(--muted-2); font-size: 11.5px; padding-left: 2px; }
+        .col-st { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .5px; padding: 1px 6px;
+                  border-radius: 6px; margin-right: 5px; vertical-align: 1px; background: rgba(255,255,255,.08); color: var(--muted-2); }
+        .col-st.encamino { background: rgba(0,230,118,.15); color: var(--green); }
+        .col-st.cancel { background: rgba(255,82,82,.15); color: #ff6b6b; }
+        .col-sep { border-top: 1px dashed rgba(255,255,255,.1); margin: 7px 0; }
+        .col-upd { font-size: 10px; color: var(--muted); text-align: right; margin-top: 6px; }
 
         /* ── DESGLOSE DE HORARIOS (tap en el chip) ── */
         .horario-breakdown {
@@ -698,7 +717,7 @@
             transition: max-height 0.3s ease, margin 0.3s ease;
         }
         .horario-breakdown.open {
-            max-height: 320px;
+            max-height: 640px;
             margin: -2px 0 10px;
         }
         .hb-inner {
@@ -2264,6 +2283,15 @@
     const AUTH_WORKER = 'https://ml-auth-codes.rafaelassir.workers.dev';
     let HORARIOS = { Mikra: {}, Chaya: {} };
     let HORARIOS_PROXIMA = { Mikra: {}, Chaya: {} };
+    // Colecta de HOY por cuenta (estado, horario, transportista, patente, canceladas). La sube el
+    // userscript "ML Sync" desde la página de Ventas a mikra-historial; acá se lee con la clave del
+    // historial (si este equipo no la tiene, el renglón 🚚 queda como siempre).
+    let COLECTA = {};
+    const COLECTA_CACHE_KEY = 'resumen_colecta_v1';
+    try {
+        const c = JSON.parse(localStorage.getItem(COLECTA_CACHE_KEY) || 'null');
+        if (c && c.hoy === new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })) COLECTA = c.cuentas || {};
+    } catch (e) {}
     let HORARIOS_META = { Mikra: null, Chaya: null };
 
     const TOKEN_TTL_MS   = 5.5 * 60 * 60 * 1000; // 5.5h — tokens ML duran 6h
@@ -2979,6 +3007,76 @@
         }));
 
         guardarCacheHorarios();
+    }
+
+    async function cargarColecta() {
+        try {
+            // con tope de tiempo: la carga general espera esto y no se puede quedar colgada
+            const j = await Promise.race([_histGet('/api/colecta', false), new Promise(r => setTimeout(() => r(null), 7000))]);
+            if (!j || !j.ok) return;
+            COLECTA = j.cuentas || {};
+            try { localStorage.setItem(COLECTA_CACHE_KEY, JSON.stringify({ hoy: j.hoy, cuentas: COLECTA })); } catch (e) {}
+        } catch (e) {}
+    }
+
+    // Lo de hoy de una cuenta ('Mikra' / 'Chaya'), o null
+    function _colectaHoy(cuentaNombre) {
+        const e = COLECTA[String(cuentaNombre || '').toLowerCase()];
+        if (!e) return null;
+        const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
+        return e.fecha === hoy ? e : null;
+    }
+    const _colHorario = h => String(h || '').replace(/\s*-\s*/, '-').trim();      // "16:10 - 18:10" → "16:10-18:10"
+    const _colDesde = h => (String(h || '').match(/\d{1,2}:\d{2}/) || [''])[0];
+    const _colEnCamino = x => !!x && (x.iniciado || /camino/i.test(x.estado || ''));
+
+    // Chip 🚚 con novedades de hoy (null = dejar el de siempre)
+    function _colectaChip(col) {
+        if (!col) return null;
+        const prox = col.proximo && !col.proximo.cancelada ? col.proximo : null;
+        const canceladas = [col.proximo, ...(col.concluidos || [])].filter(x => x && x.cancelada);
+        if (prox) {
+            const enCamino = _colEnCamino(prox), extra = /extra/i.test(prox.titulo || '');
+            if (!enCamino && !extra && !canceladas.length) return null;      // programada normal → el de siempre
+            const label = (extra ? 'Extra ' : enCamino ? 'En camino ' : 'Pasan ') + _colHorario(prox.horario);
+            const cls = canceladas.length ? 'col-extra' : enCamino ? 'col-encamino' : '';
+            return { main: `${enCamino ? '<span class="col-dot"></span>' : '🚚'} <b class="${cls}">${escHtml(label)}</b>`,
+                     sub: canceladas.length ? `✕ ${escHtml(_colDesde(canceladas[0].horario))} cancelada` : '' };
+        }
+        if (canceladas.length) {
+            const c = canceladas[canceladas.length - 1];
+            return { main: `❌ <b class="col-cancel">Cancelada ${escHtml(_colHorario(c.horario))}</b>`, sub: '' };
+        }
+        return null;
+    }
+
+    // Bloque "COLECTA DE HOY" arriba del cuadro de horarios
+    function _colectaPanel(col) {
+        if (!col) return '';
+        const items = [col.proximo, ...(col.concluidos || [])].filter(Boolean);
+        if (!items.length) return '';
+        const fila = x => {
+            const cls = x.cancelada ? 'cancel' : _colEnCamino(x) ? 'encamino' : '';
+            let h = `<div class="col-row"><span class="col-st ${cls}">${escHtml(x.estado || '—')}</span><b>${escHtml(x.titulo || 'Colecta')}</b> · ${escHtml(_colHorario(x.horario))}</div>`;
+            const quien = [], otros = [];
+            (x.datos || []).forEach(d => {
+                const m = String(d).match(/^\s*(Transportista|Patente)\s*:\s*(.+)$/i);
+                if (m) quien.push(/^t/i.test(m[1]) ? `👤 ${escHtml(m[2])}` : `🚗 <b>${escHtml(m[2])}</b>`);
+                else otros.push(escHtml(d));
+            });
+            if (quien.length) h += `<div class="col-row col-sub">${quien.join(' · ')}</div>`;
+            if (x.cancelada) {
+                const motivo = String(x.motivo || x.texto || '').replace(/^Cancelamos la colecta porque\s*/i, '').replace(/^./, c => c.toUpperCase());
+                if (motivo) h += `<div class="col-row col-sub">${escHtml(motivo)}</div>`;
+            } else if (otros.length) {
+                h += `<div class="col-row col-sub">${otros.join(' · ')}</div>`;
+            }
+            return h;
+        };
+        const hora = (String(col.ml || '').match(/(\d{1,2}:\d{2})/) || [])[1];
+        return `<div class="col-hoy"><div class="col-hoy-t">COLECTA DE HOY</div>` +
+            items.map(fila).join('<div class="col-sep"></div>') +
+            (hora ? `<div class="col-upd">según ML · ${hora}</div>` : '') + `</div>`;
     }
 
     function checkStaleness() {
@@ -3872,6 +3970,7 @@
         const [settled] = await Promise.all([
             Promise.allSettled(activas.map(c => cargarCuenta(c, liviano, _catalogoPromise))),
             cargarHorarios(),
+            cargarColecta(),
             // Si hay días "en procesamiento" sumados, refrescarlos junto con todo
             // (lo que ML ya liberó deja de estar ahí → no se cuenta dos veces).
             PROC_SEL.size ? cargarProcesamiento().catch(() => null) : null
@@ -4076,7 +4175,13 @@
         // la semana) → al tocar muestra el desglose.
         const chipTemprano = _despachoTemprano(headline.action) ? ' hor-temprano' : '';
         // Chip (derecha) = solo la acción: 🚚 Pasan 12:45-14:45 ▾
-        const chip = `<div class="card-horario expandible ${cls}" id="chip_${uid}" title="${escHtml(fresca ? fresca.txt : '')}" onclick="event.stopPropagation(); toggleHorarioBreak('${uid}')">
+        // Colecta de hoy (ML Sync): si hay novedad (extra / en camino / cancelada) el MISMO renglón la muestra
+        const col = _colectaHoy(cuentaNombre), colChip = _colectaChip(col);
+        const chip = colChip
+            ? `<div class="card-horario expandible ${cls}${colChip.sub ? ' col-2l' : ''}" id="chip_${uid}" title="${escHtml(fresca ? fresca.txt : '')}" onclick="event.stopPropagation(); toggleHorarioBreak('${uid}')">
+            <div class="hor-main">${colChip.main} <span class="hor-chevron">▾</span></div>${colChip.sub ? `<div class="col-chip-l2">${colChip.sub}</div>` : ''}
+        </div>`
+            : `<div class="card-horario expandible ${cls}" id="chip_${uid}" title="${escHtml(fresca ? fresca.txt : '')}" onclick="event.stopPropagation(); toggleHorarioBreak('${uid}')">
             <div class="hor-main">${icon} <b class="${chipTemprano}">${prefijoDia}${chipLabel}</b> <span class="hor-chevron">▾</span></div>
         </div>`;
         // Meta (izquierda, bajo el nombre): corte + última actualización, apilados y
@@ -4122,6 +4227,7 @@
         const panel = `
         <div class="horario-breakdown" id="${uid}">
             <div class="hb-inner">
+                ${_colectaPanel(col)}
                 <div class="hb-head"><span>Día</span><span>Corte ventas</span><span>Despacho / colecta</span></div>
                 ${filas}
                 <div class="hb-origen">${vista.origen === 'proxima' ? 'próxima semana' : 'semana actual'}</div>
