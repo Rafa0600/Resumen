@@ -919,6 +919,31 @@
             cursor: pointer; max-width: 100%;
         }
         .proc-chip b { color: #ffd199; }
+        /* ⏳ Adelantadas: apagado = no se cuentan · prendido = se suman */
+        .adel-chip {
+            display: inline-flex; align-items: center; gap: 7px;
+            margin: 8px 3px 0; padding: 4px 11px 4px 6px;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.16);
+            color: var(--muted); border-radius: 20px;
+            font-size: 11px; font-family: 'Space Mono', monospace;
+            cursor: pointer; user-select: none; -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .adel-chip b { color: #b8b8d0; }
+        .adel-chip .ad-sw {
+            position: relative; flex: none; width: 24px; height: 14px; border-radius: 7px;
+            background: rgba(255,255,255,0.14); transition: background .2s;
+        }
+        .adel-chip .ad-sw::after {
+            content: ''; position: absolute; top: 2px; left: 2px;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #8a8aa5; transition: transform .2s, background .2s;
+        }
+        .adel-chip.on { background: rgba(64,196,255,0.12); border-color: rgba(64,196,255,0.5); color: var(--blue); }
+        .adel-chip.on b { color: #fff; }
+        .adel-chip.on .ad-sw { background: rgba(64,196,255,0.55); }
+        .adel-chip.on .ad-sw::after { transform: translateX(10px); background: #fff; }
         .proc-chip .pc-x {
             background: rgba(255,170,68,0.2); border: none; color: var(--orange);
             width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
@@ -2009,6 +2034,7 @@
         <div class="hero-sub" id="heroSub">paquetes</div>
         <div class="hero-units" id="heroUnits"></div>
         <div class="proc-chip" id="heroProc" style="display:none" onclick="abrirProcesamiento()"></div>
+        <div class="adel-chip" id="heroAdel" style="display:none" onclick="event.stopPropagation(); toggleAdelantadas()"></div>
         <div class="hero-tiempo" id="heroTiempo" style="display:none">
             ⏱ <span class="ht-val" id="heroTiempoVal">—</span> de trabajo ahora
         </div>
@@ -2365,10 +2391,18 @@
     //  CACHE PERSISTENTE DE RESULTADOS (carga instantánea)
     // ══════════════════════════════════════════════
     const RESULTS_LS_KEY = 'resumen_resultados_v1';
+    // "Para imprimir" en versión corta [envío, u, flex 1/0, entrega, venta] → la caché
+    // sin detalle igual puede descontar las ⏳ adelantadas al abrir la app.
+    function _readyLite(detF, detC, previo) {
+        if (!detF && !detC) return previo;
+        const m = (x, f) => [String(x.sid || ''), x.qty || 0, f, x.entrega || '', String(x.orderId || '')];
+        return [...(detF || []).map(x => m(x, 1)), ...(detC || []).map(x => m(x, 0))];
+    }
     function guardarResultadosCache(data, fetchedAt, liviano) {
         // Los arrays de desglose (pedidos individuales) son grandes y no se necesitan
         // entre sesiones — solo los contadores para el "instant load".
-        const slim = data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) => rest);
+        const slim = data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) =>
+            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite) }));
         try {
             localStorage.setItem(RESULTS_LS_KEY, JSON.stringify({ data: slim, fetchedAt, liviano: !!liviano }));
         } catch (e) {
@@ -2396,7 +2430,8 @@
     const RESULTS_PREV_KEY = 'resumen_anterior_v1';
     function guardarAnterior(cacheObj) {
         if (!cacheObj?.data) return;
-        const slim = cacheObj.data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) => rest);
+        const slim = cacheObj.data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) =>
+            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite) }));
         const payload = JSON.stringify({ data: slim, fetchedAt: cacheObj.fetchedAt });
         try { localStorage.setItem(RESULTS_PREV_KEY, payload); }
         catch (e) {
@@ -2864,11 +2899,11 @@
                 if (isFlex) {
                     ready.flex++; ready.flexUni += q;
                     if (isToday && meta.date) flexDatesAll.push(meta.date);
-                    readyFlexDetalle.push({ orderId: meta.orderId, qty: q, date: meta.date, entrega, productos: meta.productos || [] });
+                    readyFlexDetalle.push({ sid, orderId: meta.orderId, qty: q, date: meta.date, entrega, productos: meta.productos || [] });
                 } else {
                     ready.colecta++; ready.colectaUni += q;
                     if (isToday && meta.date) colectaDatesAll.push(meta.date);
-                    readyColectaDetalle.push({ orderId: meta.orderId, qty: q, date: meta.date, entrega, productos: meta.productos || [] });
+                    readyColectaDetalle.push({ sid, orderId: meta.orderId, qty: q, date: meta.date, entrega, productos: meta.productos || [] });
                 }
             } else if (substatus === 'printed' || substatus === 'ready_for_pickup') {
                 if (isFlex) {
@@ -3971,6 +4006,7 @@
             Promise.allSettled(activas.map(c => cargarCuenta(c, liviano, _catalogoPromise))),
             cargarHorarios(),
             cargarColecta(),
+            cargarAdelantadas(),
             // Si hay días "en procesamiento" sumados, refrescarlos junto con todo
             // (lo que ML ya liberó deja de estar ahí → no se cuenta dos veces).
             PROC_SEL.size ? cargarProcesamiento().catch(() => null) : null
@@ -4292,6 +4328,7 @@
     let prevReadySnapshot = null;
 
     function buildReadySnapshot(resultados) {
+        resultados = _sinAdelantadas(resultados);
         const snap = {};
         let tf = 0, tc = 0;
         resultados.forEach(r => {
@@ -4431,8 +4468,79 @@
         if (window._pasadoDisponible) orden.push('pasado');   // pasado solo si hay paquetes ese día
         const i = orden.indexOf(window._diaFiltroModo);
         window._diaFiltroModo = orden[(i + 1) % orden.length];  // i=-1 (modo ausente) → arranca en 'todos'
-        if (resultadosCache?.data) renderResultados(resultadosCache.data, resultadosCache.fromCache !== false);
+        if (resultadosCache?.data) renderResultados(resultadosCache.data, _mostrandoCache());
     }
+
+    // ══════════════════════════════════════════════
+    //  ⏳ ADELANTADAS (Tiradas): ventas que ya se armaron con su numerito
+    //  aunque ML todavía las tenga "para imprimir". Por defecto NO cuentan
+    //  (para ver lo que queda por preparar de verdad); el botoncito
+    //  ⏳ Adelantadas las vuelve a sumar. Elección en memoria: al abrir la
+    //  app arranca siempre apagado. Lista: ecomm-token-proxy /adelantadas
+    //  (la misma que usan Ubicaciones y Control de Stock).
+    // ══════════════════════════════════════════════
+    const ADEL_URL = 'https://ecomm-token-proxy.rafaelassir.workers.dev/adelantadas';
+    const ADEL_LS_KEY = 'resumen_adel_v1';
+    let ADEL = null;            // { envios: { shipment_id: {n, dia, cuenta} }, t }
+    let ADEL_CONTAR = false;    // botón apagado = no se cuentan
+    try { const c = JSON.parse(localStorage.getItem(ADEL_LS_KEY)); if (c && c.envios) ADEL = c; } catch (e) {}
+
+    async function cargarAdelantadas() {
+        try {
+            const ctl = new AbortController();
+            const to = setTimeout(() => ctl.abort(), 7000);
+            const r = await fetch(ADEL_URL, { signal: ctl.signal, cache: 'no-store' });
+            clearTimeout(to);
+            if (!r.ok) return;
+            const j = await r.json();
+            if (!j || typeof j.envios !== 'object') return;
+            ADEL = { envios: j.envios, t: Date.now() };
+            try { localStorage.setItem(ADEL_LS_KEY, JSON.stringify(ADEL)); } catch (e) {}
+        } catch (e) { /* sin lista nueva: queda la última */ }
+    }
+
+    function _esAdel(sid) { return !!(ADEL && sid && ADEL.envios[String(sid)]); }
+
+    // Copia de los resultados con las adelantadas fuera de "para imprimir"
+    // (conteos + detalle). Siempre deja r._adel.items para el botón.
+    function _sinAdelantadas(resultados) {
+        if (!ADEL || !resultados) return resultados;
+        const su = a => a.reduce((t, x) => t + (x.qty || 0), 0);
+        return resultados.map(r => {
+            if (!r || r._adel) return r;                       // ya aplicado
+            const conDet = !!(r.readyFlexDetalle || r.readyColectaDetalle);
+            let items;
+            if (conDet) {
+                items = [...(r.readyFlexDetalle || []).map(x => ({ ...x, flex: true })),
+                         ...(r.readyColectaDetalle || []).map(x => ({ ...x, flex: false }))]
+                    .filter(x => _esAdel(x.sid))
+                    .map(x => ({ sid: String(x.sid), qty: x.qty || 0, flex: x.flex, entrega: x.entrega || '', orderId: x.orderId }));
+            } else {
+                items = (r.readyLite || []).filter(l => _esAdel(l[0]))
+                    .map(l => ({ sid: l[0], qty: l[1] || 0, flex: !!l[2], entrega: l[3] || '', orderId: l[4] }));
+            }
+            const out = { ...r, _adel: { items } };
+            if (ADEL_CONTAR || !items.length) return out;
+            const f = items.filter(x => x.flex), c = items.filter(x => !x.flex);
+            const rd = r.ready || {};
+            const ready = {
+                ...rd,
+                flex:    Math.max(0, (rd.flex || 0) - f.length),    flexUni:    Math.max(0, (rd.flexUni || 0) - su(f)),
+                colecta: Math.max(0, (rd.colecta || 0) - c.length), colectaUni: Math.max(0, (rd.colectaUni || 0) - su(c))
+            };
+            ready.total = ready.flex + ready.colecta;
+            ready.totalUni = ready.flexUni + ready.colectaUni;
+            out.ready = ready;
+            if (r.readyFlexDetalle)    out.readyFlexDetalle    = r.readyFlexDetalle.filter(x => !_esAdel(x.sid));
+            if (r.readyColectaDetalle) out.readyColectaDetalle = r.readyColectaDetalle.filter(x => !_esAdel(x.sid));
+            return out;
+        });
+    }
+
+    window.toggleAdelantadas = function () {
+        ADEL_CONTAR = !ADEL_CONTAR;
+        if (resultadosCache?.data) renderResultados(resultadosCache.data, _mostrandoCache());
+    };
 
     // ══════════════════════════════════════════════
     //  EN PROCESAMIENTO (substatus "buffered" de ML)
@@ -4512,7 +4620,7 @@
                             // "2026-10-13T00:00:00.000Z" = el DÍA (la Z es engañosa, no convertir zona)
                             const lib = String(s.shipping_option?.buffering?.date || '').slice(0, 10) || 'sin-fecha';
                             items.push({
-                                orderId: m.orderId, date: m.date, productos: m.productos, lib,
+                                sid: s.id, orderId: m.orderId, date: m.date, productos: m.productos, lib,
                                 qty: _unidadesReales(m.productos, catalog, m.qty),
                                 flex: s.logistic_type === 'self_service',
                                 // Para el filtro por día: cuenta el día en que se libera (nunca en el pasado)
@@ -4552,9 +4660,17 @@
             if (!lista.length) return r;
             // Sin duplicar: si ML ya la liberó y la carga normal la trae, no se suma de nuevo.
             const ya = new Set([...(r.readyFlexDetalle || []), ...(r.readyColectaDetalle || []),
-                                ...(r.printedFlexDetalle || []), ...(r.printedColectaDetalle || [])]
+                                ...(r.printedFlexDetalle || []), ...(r.printedColectaDetalle || []),
+                                ...(r._adel?.items || [])]
                 .map(x => String(x.orderId)));
-            const nuevos = lista.filter(x => !ya.has(String(x.orderId)));
+            let nuevos = lista.filter(x => !ya.has(String(x.orderId)));
+            // ⏳ Adelantadas: ya armadas → fuera (salvo botón prendido), pero van al botón.
+            const adelP = nuevos.filter(x => _esAdel(x.sid));
+            if (adelP.length) {
+                r = { ...r, _adel: { items: [...(r._adel?.items || []),
+                    ...adelP.map(x => ({ sid: String(x.sid), qty: x.qty || 0, flex: !!x.flex, entrega: x.entrega || '', orderId: x.orderId, proc: true }))] } };
+                if (!ADEL_CONTAR) nuevos = nuevos.filter(x => !_esAdel(x.sid));
+            }
             if (!nuevos.length) return r;
             const fl = nuevos.filter(x => x.flex), co = nuevos.filter(x => !x.flex);
             const rd = r.ready || {};
@@ -4698,7 +4814,7 @@
 
     function _procAplicarYRender() {
         sincronizarControles();
-        if (resultadosCache) renderResultados(resultadosCache.data, resultadosCache.fromCache !== false);
+        if (resultadosCache) renderResultados(resultadosCache.data, _mostrandoCache());
     }
 
     // Cuántas hay en procesamiento en una cuenta: del detalle traído a pedido si
@@ -4725,9 +4841,14 @@
         _procAplicarYRender();
     };
 
+    // Al repintar (botones Todos/Hoy, ⏳ Adelantadas…) se respeta si lo que se ve es caché.
+    function _mostrandoCache() {
+        const b = document.getElementById('heroCachedBadge');
+        return !!b && b.style.display !== 'none';
+    }
     function renderResultados(resultados, fromCache = false) {
         // Días "en procesamiento" elegidos → sumados a "para imprimir" (antes del filtro por día).
-        resultados = _aplicarProcesamiento(resultados);
+        resultados = _aplicarProcesamiento(_sinAdelantadas(resultados));
         // ── FILTRO POR DÍA ──────────────────────────────────────────────
         // Si está activo, recontamos todo para el día objetivo. La proyección
         // (velocidad de ventas) sigue usando los datos completos (rawResultados).
@@ -4829,6 +4950,23 @@
             heroProc.style.display = 'inline-flex';
         } else {
             heroProc.style.display = 'none';
+        }
+        // Botoncito ⏳ Adelantadas (solo si hay alguna en lo que se está mirando)
+        const adelVis = rawResultados.flatMap(r => r._adel?.items || [])
+            .filter(x => !_diaActivo || x.entrega === _diaActivo);
+        const heroAdel = document.getElementById('heroAdel');
+        if (heroAdel) {
+            if (adelVis.length) {
+                const au = adelVis.reduce((a, x) => a + (x.qty || 0), 0);
+                heroAdel.classList.toggle('on', ADEL_CONTAR);
+                heroAdel.innerHTML = `<span class="ad-sw"></span><span>⏳ Adelantadas <b>${adelVis.length}</b></span>`;
+                heroAdel.title = ADEL_CONTAR
+                    ? `Contando ${adelVis.length} adelantadas (${au} u). Tocá para sacarlas.`
+                    : `${adelVis.length} adelantadas (${au} u) ya preparadas: NO se cuentan. Tocá para contarlas.`;
+                heroAdel.style.display = 'inline-flex';
+            } else {
+                heroAdel.style.display = 'none';
+            }
         }
         const avgEl = document.getElementById('heroAvg');
         const avg = formatAvg(totReady, totReadyU);
