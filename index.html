@@ -919,18 +919,6 @@
             cursor: pointer; max-width: 100%;
         }
         .proc-chip b { color: #ffd199; }
-        /* 📅 +N para mañana (en Hoy no se cuentan; tocar = ver todas) */
-        .dia-chip {
-            display: inline-flex; align-items: center; gap: 6px;
-            margin: 8px 3px 0; padding: 4px 11px;
-            background: rgba(64,196,255,0.08);
-            border: 1px dashed rgba(64,196,255,0.45);
-            color: #8fd8ff; border-radius: 20px;
-            font-size: 11px; font-family: 'Space Mono', monospace;
-            cursor: pointer; user-select: none; -webkit-user-select: none;
-            -webkit-tap-highlight-color: transparent;
-        }
-        .dia-chip b { color: #fff; }
         /* ⏳ Adelantadas: apagado = no se cuentan · prendido = se suman */
         .adel-chip {
             display: inline-flex; align-items: center; gap: 7px;
@@ -2046,7 +2034,6 @@
         <div class="hero-sub" id="heroSub">paquetes</div>
         <div class="hero-units" id="heroUnits"></div>
         <div class="proc-chip" id="heroProc" style="display:none" onclick="abrirProcesamiento()"></div>
-        <div class="dia-chip" id="heroDias" style="display:none" onclick="event.stopPropagation(); verTodosLosDias()"></div>
         <div class="adel-chip" id="heroAdel" style="display:none" onclick="event.stopPropagation(); toggleAdelantadas()"></div>
         <div class="hero-tiempo" id="heroTiempo" style="display:none">
             ⏱ <span class="ht-val" id="heroTiempoVal">—</span> de trabajo ahora
@@ -2078,8 +2065,8 @@
             <span class="pq-val" id="proyQuickVal">—</span>
             <span class="pq-lbl">al corte</span>
         </div>
-        <button class="reload-btn dia-filtro-btn" id="diaFiltroBtn" onclick="toggleDiaFiltro()" title="Hoy = lo que ML pide despachar hoy (y lo atrasado). Tocá: Mañana → Todos.">
-            <span>📅</span><span class="dia-lbl">Hoy</span>
+        <button class="reload-btn dia-filtro-btn" id="diaFiltroBtn" onclick="toggleDiaFiltro()" title="Ver solo los envíos que corresponden al día. Después de las 17hs muestra el día hábil siguiente; si da 0, el próximo con paquetes.">
+            <span>📅</span><span class="dia-lbl">Todos</span>
         </button>
         <button class="reload-btn compare-btn disabled" id="compareBtn" title="Mantené presionado para ver lo anterior" style="touch-action:none">👁</button>
         <button class="reload-btn" id="reloadBtn" onclick="cargarTodo(false)">
@@ -2415,8 +2402,7 @@
         // Los arrays de desglose (pedidos individuales) son grandes y no se necesitan
         // entre sesiones — solo los contadores para el "instant load".
         const slim = data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) =>
-            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite),
-                        printedLite: _readyLite(printedFlexDetalle, printedColectaDetalle, rest.printedLite) }));
+            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite) }));
         try {
             localStorage.setItem(RESULTS_LS_KEY, JSON.stringify({ data: slim, fetchedAt, liviano: !!liviano }));
         } catch (e) {
@@ -2445,8 +2431,7 @@
     function guardarAnterior(cacheObj) {
         if (!cacheObj?.data) return;
         const slim = cacheObj.data.map(({ readyFlexDetalle, readyColectaDetalle, printedFlexDetalle, printedColectaDetalle, escanearDetalle, ...rest }) =>
-            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite),
-                        printedLite: _readyLite(printedFlexDetalle, printedColectaDetalle, rest.printedLite) }));
+            ({ ...rest, readyLite: _readyLite(readyFlexDetalle, readyColectaDetalle, rest.readyLite) }));
         const payload = JSON.stringify({ data: slim, fetchedAt: cacheObj.fetchedAt });
         try { localStorage.setItem(RESULTS_PREV_KEY, payload); }
         catch (e) {
@@ -4383,15 +4368,14 @@
 
     // ══════════════════════════════════════════════
     //  FILTRO "POR DÍA" (envíos que corresponden a un día de entrega)
-    //  28-12: ARRANCA EN "HOY" = lo que ML pide despachar hoy + lo atrasado
-    //  (+ las sin fecha conocida, mejor de más). Las de mañana o después NO
-    //  cuentan en "para imprimir": chip "📅 +N para mañana" (tocar = ver todas).
-    //  Día de trabajo = hoy, o el próximo día hábil si hoy es finde/feriado.
-    //  Mañana/pasado = los días hábiles siguientes (incluye lo que caiga entre medio).
-    //  La fecha de cada envío (entrega) ya coincide con la de Tiradas (/sla).
+    //  Regla: base = hoy; después de las 17hs (hora AR) → día hábil siguiente;
+    //  si ese día da 0 → busca el próximo día hábil que tenga paquetes.
+    //  Sirve para saber cuánto imprimir para el día que corresponde, sin que se
+    //  mezclen ventas de otros días. Funciona para Flex Y Colecta: ambos traen
+    //  shipping_option.estimated_delivery_time/limit.date.
     // ══════════════════════════════════════════════
-    // Filtro de día: ciclo 'hoy' → 'manana' → ('pasado') → 'todos'. Arranca en 'hoy' al abrir.
-    window._diaFiltroModo = 'hoy';
+    // Filtro de día: ciclo 'todos' → 'hoy' → 'manana'. SIEMPRE arranca en 'todos' al cargar/refrescar.
+    window._diaFiltroModo = 'todos';
 
     // Suma n días hábiles (salta sáb/dom Y feriados AR) a una fecha "YYYY-MM-DD", sin líos
     // de zona horaria. (Antes saltaba solo el finde: un paquete que perdía el corte del
@@ -4454,51 +4438,38 @@
 
     function _fmtDiaAR(d) { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; }
 
-    function _recuentaPorDia(f, c) {
-        // f / c = paquetes flex / colecta YA filtrados al día.
+    function _recuentaPorDia(detFlex, detCol, dia) {
+        // Cada paquete (flex Y colecta) se atribuye a SU fecha de entrega (entrega).
+        const f = (detFlex || []).filter(x => x.entrega === dia);
+        const c = (detCol  || []).filter(x => x.entrega === dia);
         const sumQ = arr => arr.reduce((a, x) => a + (x.qty || 0), 0);
         const ff = sumQ(f), cc = sumQ(c);
         return { flex: f.length, flexUni: ff, colecta: c.length, colectaUni: cc, total: f.length + c.length, totalUni: ff + cc };
     }
 
-    // Devuelve una copia de `raw` con ready/printed recontados para el día elegido
-    // (`ok(x)` dice si el paquete x entra) y los arrays de detalle filtrados (desglose).
-    // Sin detalle (caché al abrir) usa la lista corta readyLite/printedLite.
-    function _filtrarResultadosPorDia(raw, ok) {
-        const desdeLite = lite => {
-            const f = [], c = [];
-            (lite || []).forEach(l => { const x = { qty: l[1] || 0, entrega: l[3] || '' }; if (ok(x)) (l[2] ? f : c).push(x); });
-            return _recuentaPorDia(f, c);
-        };
-        return (raw || []).map(r => {
-            if (!r.readyFlexDetalle && !r.readyColectaDetalle) {
-                return { ...r,
-                    ready:   r.readyLite   ? desdeLite(r.readyLite)   : r.ready,
-                    printed: r.printedLite ? desdeLite(r.printedLite) : r.printed };
-            }
-            const rf = (r.readyFlexDetalle || []).filter(ok), rc = (r.readyColectaDetalle || []).filter(ok);
-            const pf = (r.printedFlexDetalle || []).filter(ok), pc = (r.printedColectaDetalle || []).filter(ok);
-            return { ...r,
-                ready: _recuentaPorDia(rf, rc), printed: _recuentaPorDia(pf, pc),
-                readyFlexDetalle: rf, readyColectaDetalle: rc,
-                printedFlexDetalle: pf, printedColectaDetalle: pc,
-                escanearDetalle: (r.escanearDetalle || []).filter(ok) };
-        });
+    // Devuelve una copia de `raw` con ready/printed recontados para el día `dia`,
+    // y los arrays de detalle filtrados a ese día (para los modales de desglose).
+    function _filtrarResultadosPorDia(raw, dia) {
+        return (raw || []).map(r => ({
+            ...r,
+            ready:   _recuentaPorDia(r.readyFlexDetalle, r.readyColectaDetalle, dia),
+            printed: _recuentaPorDia(r.printedFlexDetalle, r.printedColectaDetalle, dia),
+            readyFlexDetalle:     (r.readyFlexDetalle || []).filter(x => x.entrega === dia),
+            // Colecta ahora también se filtra por su fecha de entrega (cada paquete a su día)
+            readyColectaDetalle:  (r.readyColectaDetalle || []).filter(x => x.entrega === dia),
+            printedFlexDetalle:   (r.printedFlexDetalle || []).filter(x => x.entrega === dia),
+            printedColectaDetalle:(r.printedColectaDetalle || []).filter(x => x.entrega === dia),
+            escanearDetalle:      (r.escanearDetalle || []).filter(x => x.entrega === dia),
+        }));
     }
 
     function toggleDiaFiltro() {
-        const orden = ['hoy', 'manana'];
+        const orden = ['todos', 'hoy', 'manana'];
         if (window._pasadoDisponible) orden.push('pasado');   // pasado solo si hay paquetes ese día
-        orden.push('todos');
         const i = orden.indexOf(window._diaFiltroModo);
-        window._diaFiltroModo = orden[(i + 1) % orden.length];  // i=-1 (modo ausente) → 'hoy'
+        window._diaFiltroModo = orden[(i + 1) % orden.length];  // i=-1 (modo ausente) → arranca en 'todos'
         if (resultadosCache?.data) renderResultados(resultadosCache.data, _mostrandoCache());
     }
-    // Chip "📅 +N para mañana" → ver todas (y desde 'todos' el 📅 vuelve a 'hoy')
-    window.verTodosLosDias = function () {
-        window._diaFiltroModo = 'todos';
-        if (resultadosCache?.data) renderResultados(resultadosCache.data, _mostrandoCache());
-    };
 
     // ══════════════════════════════════════════════
     //  ⏳ ADELANTADAS (Tiradas): ventas que ya se armaron con su numerito
@@ -4562,7 +4533,6 @@
             out.ready = ready;
             if (r.readyFlexDetalle)    out.readyFlexDetalle    = r.readyFlexDetalle.filter(x => !_esAdel(x.sid));
             if (r.readyColectaDetalle) out.readyColectaDetalle = r.readyColectaDetalle.filter(x => !_esAdel(x.sid));
-            if (r.readyLite)           out.readyLite           = r.readyLite.filter(l => !_esAdel(l[0]));
             return out;
         });
     }
@@ -4886,52 +4856,47 @@
         let _diaActivo = null;
         let _modo = window._diaFiltroModo || 'todos';
 
-        // Días AR: hoy = día de trabajo (hoy, o el próximo hábil si es finde/feriado);
-        // mañana / pasado = los días hábiles que siguen.
+        // Fechas AR: hoy (0), mañana (+1), pasado (+2)
         const _arHoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
         const _fechaOffset = (n) => { const d = new Date(_arHoy); d.setDate(d.getDate() + n); return _fmtDiaAR(d); };
-        const _calHoy = _fechaOffset(0), _calManana = _fechaOffset(1);
-        const _diaHoy = _sumarDiaHabil(_calHoy, 0);
-        const _diaManana = _sumarDiaHabil(_diaHoy, 1), _diaPasado = _sumarDiaHabil(_diaManana, 1);
-        // Rangos: hoy = sin fecha / atrasadas / hasta hoy · mañana y pasado = (día anterior, día]
-        const _enHoy     = e => !e || e <= _diaHoy;
-        const _enManana  = e => !!e && e > _diaHoy && e <= _diaManana;
-        const _enPasado  = e => !!e && e > _diaManana && e <= _diaPasado;
-        const _enDespues = e => !!e && e > _diaHoy;   // para el chip "📅 +N para mañana"
+        const _diaHoy = _fechaOffset(0), _diaManana = _fechaOffset(1), _diaPasado = _fechaOffset(2);
 
         // ¿Hay paquetes para "pasado"? (solo entonces entra en el ciclo)
-        const _hayEn = (pred) => rawResultados.some(r =>
-            [r.readyFlexDetalle, r.readyColectaDetalle, r.printedFlexDetalle, r.printedColectaDetalle]
-                .some(a => (a || []).some(x => pred(x.entrega))) ||
-            [r.readyLite, r.printedLite].some(a => (!r.readyFlexDetalle && a || []).some(l => pred(l[3]))));
-        window._pasadoDisponible = _hayEn(_enPasado);
+        const _hayEnDia = (dia) => rawResultados.some(r =>
+            (r.readyFlexDetalle || []).some(x => x.entrega === dia) ||
+            (r.readyColectaDetalle || []).some(x => x.entrega === dia) ||
+            (r.printedFlexDetalle || []).some(x => x.entrega === dia) ||
+            (r.printedColectaDetalle || []).some(x => x.entrega === dia));
+        window._pasadoDisponible = _hayEnDia(_diaPasado);
 
-        // Si quedó en 'pasado' pero ya no hay paquetes ese día, volver a 'hoy'
-        if (_modo === 'pasado' && !window._pasadoDisponible) { _modo = 'hoy'; window._diaFiltroModo = 'hoy'; }
+        // Si quedó en 'pasado' pero ya no hay paquetes ese día, volver a 'todos'
+        if (_modo === 'pasado' && !window._pasadoDisponible) { _modo = 'todos'; window._diaFiltroModo = 'todos'; }
 
-        let _enDia = null;   // predicado del día activo (null = todos)
         if (_modo !== 'todos') {
-            // Hace falta el detalle (carga fresca) o la lista corta de la caché.
-            const hayDatos = rawResultados.some(r => r.readyFlexDetalle || r.readyColectaDetalle || r.readyLite);
-            if (hayDatos) {
+            // La caché persistida (localStorage) se guarda sin los arrays de detalle;
+            // sin ellos no se puede filtrar por día → mostramos todo hasta que llegue la
+            // carga fresca (que sí trae el detalle con la fecha de entrega).
+            const hayDetalle = rawResultados.some(r =>
+                (r.readyFlexDetalle?.length || 0) + (r.readyColectaDetalle?.length || 0) +
+                (r.printedFlexDetalle?.length || 0) + (r.printedColectaDetalle?.length || 0) > 0);
+            if (hayDetalle) {
                 _diaActivo = _modo === 'hoy' ? _diaHoy : _modo === 'manana' ? _diaManana : _diaPasado;
-                _enDia = _modo === 'hoy' ? _enHoy : _modo === 'manana' ? _enManana : _enPasado;
-                // "En procesamiento" sumados a mano: se preparan ahora → cuentan en Hoy.
-                const ok = x => (_modo === 'hoy' && x._proc) || _enDia(x.entrega);
-                resultados = _filtrarResultadosPorDia(rawResultados, ok);
+                resultados = _filtrarResultadosPorDia(rawResultados, _diaActivo);
             }
         }
-        const _dias3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-        const _diaCorto = d => { const [y, m, dd] = d.split('-').map(Number); return `${_dias3[new Date(y, m - 1, dd).getDay()]} ${dd}`; };
 
         const _diaBtn = document.getElementById('diaFiltroBtn');
         if (_diaBtn) {
             _diaBtn.classList.remove('m-hoy', 'm-manana', 'm-pasado', 'active');
             const lbl = _diaBtn.querySelector('.dia-lbl');
-            if (_modo === 'hoy')          { _diaBtn.classList.add('m-hoy');    lbl.textContent = _diaHoy === _calHoy ? 'Hoy' : _diaCorto(_diaHoy); }
-            else if (_modo === 'manana')  { _diaBtn.classList.add('m-manana'); lbl.textContent = _diaManana === _calManana ? 'Mañana' : _diaCorto(_diaManana); }
-            else if (_modo === 'pasado')  { _diaBtn.classList.add('m-pasado'); lbl.textContent = _diaCorto(_diaPasado); }
-            else { lbl.textContent = 'Todos'; }
+            const dias3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+            if (_modo === 'hoy')          { _diaBtn.classList.add('m-hoy');    lbl.textContent = 'Hoy'; }
+            else if (_modo === 'manana')  { _diaBtn.classList.add('m-manana'); lbl.textContent = 'Mañana'; }
+            else if (_modo === 'pasado')  {
+                _diaBtn.classList.add('m-pasado');
+                const [py, pm, pd] = _diaPasado.split('-').map(Number);
+                lbl.textContent = `${dias3[new Date(py, pm - 1, pd).getDay()]} ${pd}`;
+            } else { lbl.textContent = 'Todos'; }
         }
 
         const sum = (key, sub) => resultados.reduce((a, r) => a + (r[key]?.[sub] || 0), 0);
@@ -4973,10 +4938,7 @@
             heroNumEl.addEventListener('dblclick', e => { e.preventDefault(); abrirTodos(); });
         }
         document.getElementById('heroSub').textContent =
-            (totReady === 1 ? 'paquete para imprimir' : 'paquetes para imprimir') +
-            (!_enDia ? '' : _modo === 'hoy' ? (_diaHoy === _calHoy ? ' hoy' : ' el ' + _diaCorto(_diaHoy))
-                          : _modo === 'manana' ? (_diaManana === _calManana ? ' mañana' : ' el ' + _diaCorto(_diaManana))
-                          : ' el ' + _diaCorto(_diaPasado));
+            totReady === 1 ? 'paquete para imprimir' : 'paquetes para imprimir';
         document.getElementById('heroUnits').textContent =
             totReady > 0 ? `${totReadyU} unidad${totReadyU !== 1 ? 'es' : ''} total` : '';
         // Chip "incluye N en procesamiento" (tocar → cambiar días · ✕ → quitar)
@@ -4991,30 +4953,7 @@
         }
         // Botoncito ⏳ Adelantadas (solo si hay alguna en lo que se está mirando)
         const adelVis = rawResultados.flatMap(r => r._adel?.items || [])
-            .filter(x => !_enDia || (_modo === 'hoy' && x.proc) || _enDia(x.entrega));
-        // Chip "📅 +N para mañana": ventas para otros días que en Hoy NO se cuentan
-        const heroDias = document.getElementById('heroDias');
-        if (heroDias) {
-            let nM = 0, nD = 0;
-            if (_modo === 'hoy' && _enDia) {
-                rawResultados.forEach(r => {
-                    const lista = (r.readyFlexDetalle || r.readyColectaDetalle)
-                        ? [...(r.readyFlexDetalle || []), ...(r.readyColectaDetalle || [])].filter(x => !x._proc).map(x => x.entrega)
-                        : (r.readyLite || []).map(l => l[3]);
-                    lista.forEach(e => { if (!_enDespues(e)) return; if (e <= _diaManana) nM++; else nD++; });
-                });
-            }
-            if (nM + nD > 0) {
-                const lblM = _diaManana === _calManana ? 'mañana' : 'el ' + _diaCorto(_diaManana);
-                heroDias.innerHTML = nM
-                    ? `<span>📅 +<b>${nM}</b> para ${lblM}${nD ? ` · +<b>${nD}</b> después` : ''}</span>`
-                    : `<span>📅 +<b>${nD}</b> para más adelante</span>`;
-                heroDias.title = `${nM + nD} ventas para imprimir que ML pide despachar otro día: no se cuentan. Tocá para ver todas.`;
-                heroDias.style.display = 'inline-flex';
-            } else {
-                heroDias.style.display = 'none';
-            }
-        }
+            .filter(x => !_diaActivo || x.entrega === _diaActivo);
         const heroAdel = document.getElementById('heroAdel');
         if (heroAdel) {
             if (adelVis.length) {
