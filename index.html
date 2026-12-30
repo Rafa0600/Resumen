@@ -1276,6 +1276,25 @@
         .av-msg.ok { color: var(--green); }
         .av-msg.err { color: var(--red); }
 
+        /* 🏍 Máximo de Flex por día (⚙️ Ajustes + cartel) */
+        .ft-cta { padding: 10px 0; border-top: 1px solid var(--border); }
+        .ft-cta:first-child { border-top: 0; padding-top: 2px; }
+        .ft-fila { display: flex; align-items: center; gap: 8px; }
+        .ft-nom { flex: 1; font-size: 14px; min-width: 0; }
+        .ft-nom small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+        .ft-fila .num-input { width: 84px; }
+        .ft-fila .av-btn { padding: 9px 12px; }
+        .ft-baja { margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--orange); }
+        .ft-acc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .ft-de { font-family: 'Space Mono', monospace; font-size: 24px; font-weight: 700; margin: 8px 0; }
+        .ft-de s { color: var(--muted); font-weight: 400; }
+        .ft-sec { width: 100%; text-align: center; margin-top: 8px; }
+        #flexTopeModal { align-items: center; z-index: 401; }
+        #flexTopeModal.ft-bien .hc-sheet { border-color: var(--green); box-shadow: 0 0 0 4px rgba(60,220,120,0.15), 0 20px 60px rgba(0,0,0,0.6); }
+        #flexTopeModal.ft-bien .hc-title { color: var(--green); }
+        #gearBtn { position: relative; }
+        #gearBtn.ft-alerta::after { content: ''; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+
         /* switch */
         .switch { position: relative; width: 44px; height: 25px; flex-shrink: 0; }
         .switch input { opacity: 0; width: 0; height: 0; }
@@ -2054,6 +2073,16 @@
         </div>
     </div>
 
+    <!-- Cartel: bajó el máximo de Flex / ya se puede volver a subir -->
+    <div class="modal-overlay" id="flexTopeModal">
+        <div class="modal-sheet hc-sheet">
+            <div class="hc-title" id="ftTitulo"></div>
+            <div id="ftCuerpo"></div>
+            <button class="hc-ok" id="ftSubir" style="display:none"></button>
+            <button class="av-btn ft-sec" id="ftEntendido">Entendido 👍</button>
+        </div>
+    </div>
+
     <!-- Barra de acciones compacta -->
     <div class="action-row">
         <button class="proy-toggle" id="proyToggle" onclick="toggleProy()" style="display:none">
@@ -2175,6 +2204,16 @@
                     </div>
                 </div>
                 <div class="av-msg" id="avMsg"></div>
+            </div>
+
+            <div class="set-section" id="flexTopeSec">
+                <div class="set-section-title">🏍 Máximo de Flex por día</div>
+                <div id="ftLista"><div class="set-hint">Cargando…</div></div>
+                <div class="set-row" style="margin-top:6px;">
+                    <div class="set-label">🔔 Avisarme si lo bajan<small>te llega al celu, y otra vez cuando lo puedas volver a subir</small></div>
+                    <label class="switch"><input type="checkbox" id="prefFlexTope"><span class="slider"></span></label>
+                </div>
+                <div class="av-msg" id="ftMsg"></div>
             </div>
 
             <div class="set-section">
@@ -4006,6 +4045,7 @@
             Promise.allSettled(activas.map(c => cargarCuenta(c, liviano, _catalogoPromise))),
             cargarHorarios(),
             cargarColecta(),
+            void cargarFlexTope(),      // sin esperar: no frena la carga
             cargarAdelantadas(),
             // Si hay días "en procesamiento" sumados, refrescarlos junto con todo
             // (lo que ML ya liberó deja de estar ahí → no se cuenta dos veces).
@@ -6392,8 +6432,10 @@
 
     // Pinta el switch y la hora según lo que hay en ESTE celu (y en la nube)
     async function _avPintar() {
-        const sw = document.getElementById('prefAvisos'), extra = document.getElementById('avExtra');
+        const sw = document.getElementById('prefAvisos'), extra = document.getElementById('avExtra'), swF = document.getElementById('prefFlexTope');
         if (!sw) return;
+        if (!_avSoportado() || Notification.permission === 'denied') swF.checked = false;
+        swF.disabled = !_avSoportado();
         if (!_avSoportado()) {
             sw.checked = false; sw.disabled = true; extra.style.display = 'none';
             return _avMsg('Acá no se pueden recibir avisos. Abrilo desde la app instalada en el celu.');
@@ -6403,12 +6445,18 @@
             return _avMsg('Los avisos están bloqueados para esta app. Activalos en Ajustes del celu → Apps → Despachos (o Chrome) → Notificaciones, y volvé a prender el switch.', 'err');
         }
         const sub = await _avSub();
-        sw.checked = !!sub; sw.disabled = false;
-        extra.style.display = sub ? '' : 'none';
+        const ver = tp => {
+            sw.checked = !!sub && tp.d; sw.disabled = false;
+            swF.checked = !!sub && tp.f; swF.disabled = false;
+            extra.style.display = sw.checked ? '' : 'none';
+        };
+        ver(_avTipos());
         if (!sub) { _avPruebaHasta = 0; _avBotonPrueba(); return _avMsg(''); }
         try {
             const r = await _histPost('/api/push/estado', { endpoint: sub.endpoint }, false);
             if (r && r.sub) {
+                ver(_avTipos({ d: r.sub.diario !== 0, f: r.sub.flextope === 1 }));
+                if (!sw.checked) return _avMsg('');
                 const hora = r.sub.hora || '09:00';
                 document.getElementById('avHora').value = hora;
                 _avPruebaHasta = r.sub.prueba_hasta ? r.sub.prueba_hasta + (Date.now() - (r.ahora || Date.now())) : 0;
@@ -6421,7 +6469,22 @@
         _avBotonPrueba();
     }
 
-    async function _avActivar() {
+    // Qué avisos quiere este celu: d = resumen del día · f = máximo de Flex (copia local de lo que dice la nube)
+    function _avTipos(nuevo) {
+        try {
+            if (nuevo) localStorage.setItem('av_tipos', JSON.stringify(nuevo));
+            return nuevo || JSON.parse(localStorage.getItem('av_tipos') || 'null') || { d: true, f: false };
+        } catch (e) { return nuevo || { d: true, f: false }; }
+    }
+    async function _avGuardarTipos(sub, tp) {
+        const r = await _histPost('/api/push/resumen-tipos', { endpoint: sub.endpoint, diario: tp.d, flextope: tp.f }, true);
+        if (!r.ok) throw new Error(r.error || 'este celu no figura en la nube');
+        _avTipos(tp);
+    }
+
+    async function _avActivar(cual = 'd') {
+        const habia = !!(await _avSub()), tp = habia ? { ..._avTipos() } : { d: false, f: false };
+        tp[cual] = true;
         _avMsg('Pidiendo permiso al celu…');
         if (await Notification.requestPermission() !== 'granted') throw new Error('No se dio el permiso de avisos.');
         const reg = await _avReg();
@@ -6439,14 +6502,16 @@
             hora: document.getElementById('avHora').value || '09:00',
             nombre: `Resumen · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}` }, true);
         if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
+        await _avGuardarTipos(sub, tp);
         // aviso de confirmación al toque (si no llega, ya se sabe que algo falla)
-        const c = await _histPost('/api/push/probar', { endpoint: j.endpoint, app: 'resumen', alta: true,
+        const c = await _histPost('/api/push/probar', { endpoint: j.endpoint, app: 'resumen', alta: cual === 'f' ? 'flex' : true,
             hora: document.getElementById('avHora').value || '09:00' }, false).catch(() => null);
         return !!(c && c.ok);
     }
 
-    async function _avDesactivar() {
-        const sub = await _avSub();
+    async function _avDesactivar(cual = 'd') {
+        const sub = await _avSub(), tp = { ..._avTipos(), [cual]: false };
+        if (sub && (tp.d || tp.f)) return _avGuardarTipos(sub, tp);      // queda prendido el otro aviso
         if (sub) {
             await _histPost('/api/push/borrar', { endpoint: sub.endpoint }, false).catch(() => {});
             await sub.unsubscribe().catch(() => {});
@@ -6470,6 +6535,17 @@
                 _avMsg('No se pudo: ' + (e.message || e), 'err');
             }
             sw.disabled = false;
+        };
+        const swF = document.getElementById('prefFlexTope');
+        swF.onchange = async () => {
+            const on = swF.checked;
+            swF.disabled = true; _ftMsg(on ? 'Activando…' : '');
+            try {
+                if (on) await _avActivar('f'); else await _avDesactivar('f');
+                await _avPintar();
+                _ftMsg(on ? '🔔 Listo: te mandé un aviso de confirmación.' : '🔕 Ya no te aviso de esto.', on ? 'ok' : '');
+            } catch (e) { await _avPintar(); _ftMsg('No se pudo: ' + (e.message || e), 'err'); }
+            swF.disabled = !_avSoportado();
         };
         document.getElementById('avHora').onchange = async e => {
             const h = e.target.value;
@@ -6513,6 +6589,119 @@
             } catch (err) { _avMsg('No se pudo: ' + (err.message || err), 'err'); }
             b.disabled = false;
         };
+    }
+
+    // ══════════════════════════════════════════════
+    //  MÁXIMO DE FLEX POR DÍA (⚙️ Ajustes → 🏍). El Worker mikra-historial (flex-tope.js) lo mira
+    //  cada 5 min: si ML lo baja, cartel (una vez) + aviso al celu; cuando ML vuelve a permitir
+    //  más, otro cartel con el botón para subirlo. NUNCA se sube solo.
+    // ══════════════════════════════════════════════
+    let _ftDatos = null, _ftUlt = 0, _ftOcupado = false;
+    const _FT_NOM = { mikra: 'Mikra', chaya: 'Chaya' };
+    function _ftMsg(t, cls) {
+        const m = document.getElementById('ftMsg');
+        m.textContent = t || ''; m.className = 'av-msg' + (cls ? ' ' + cls : '');
+    }
+    async function cargarFlexTope(ya) {
+        if (!ya && Date.now() - _ftUlt < 120000) return;
+        _ftUlt = Date.now();
+        try {
+            const j = await _histGet('/api/flex-tope', false);
+            if (j && j.ok) { _ftDatos = j.cuentas; _ftPintar(); _ftCartel(); }
+            else if (!_ftDatos) _ftPintar();
+        } catch (e) { _ftUlt = 0; if (!_ftDatos) _ftPintar(); }
+    }
+    function _ftPintar() {
+        const caja = document.getElementById('ftLista');
+        document.getElementById('gearBtn').classList.toggle('ft-alerta', Object.values(_ftDatos || {}).some(d => d.baja));
+        if (!_ftDatos) {
+            caja.innerHTML = `<div class="set-hint">No se pudo ver el máximo de Flex.</div><div class="ft-acc"><button class="av-btn" id="ftReint">Reintentar</button></div>`;
+            document.getElementById('ftReint').onclick = async () => { _histClave(true); _ftMsg('Leyendo…'); await cargarFlexTope(true); _ftMsg(''); };
+            return;
+        }
+        if (caja.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // está escribiendo
+        caja.innerHTML = Object.keys(_FT_NOM).map(k => {
+            const d = _ftDatos[k] || {};
+            if (!d.capacidad) return `<div class="ft-cta"><div class="ft-nom">${_FT_NOM[k]}<small>Mercado Libre no contestó</small></div></div>`;
+            const b = d.baja, vol = b ? Math.min(b.de, d.maximo || b.de) : 0;
+            return `<div class="ft-cta" data-c="${k}"><div class="ft-fila">
+                <div class="ft-nom">${_FT_NOM[k]}<small>${d.viejo ? 'último dato guardado' : d.maximo ? 'Mercado Libre permite hasta ' + d.maximo : ''}</small></div>
+                <input type="number" class="num-input" min="1" step="1" inputmode="numeric" value="${d.capacidad}" aria-label="Máximo de Flex de ${_FT_NOM[k]}">
+                <button class="av-btn" data-a="guardar">Guardar</button></div>` +
+                (b ? `<div class="ft-baja">⚠️ Bajó de ${b.de} a ${b.a} el ${new Date(b.t).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })} a las ${_avHHMM(b.t)}.${vol > d.capacidad ? '' : ' Mercado Libre todavía no deja subirlo.'}</div>
+                <div class="ft-acc">${vol > d.capacidad ? `<button class="av-btn on" data-a="volver" data-n="${vol}">Subir a ${vol}</button>` : ''}<button class="av-btn" data-a="dejar">Está bien así</button></div>` : '') + `</div>`;
+        }).join('');
+        caja.querySelectorAll('.ft-cta[data-c]').forEach(f => {
+            const k = f.dataset.c, inp = f.querySelector('input');
+            f.querySelectorAll('[data-a]').forEach(bt => bt.onclick = () => {
+                if (bt.dataset.a === 'dejar') return _ftDejar(k);
+                const n = bt.dataset.a === 'volver' ? Number(bt.dataset.n) : Number(inp.value);
+                if (bt.dataset.a === 'guardar' && n < _ftDatos[k].capacidad && !confirm(`¿Bajar el máximo de Flex de ${_FT_NOM[k]} de ${_ftDatos[k].capacidad} a ${n}?`)) return;
+                _ftCambiar(k, n);
+            });
+            inp.onkeydown = e => { if (e.key === 'Enter') { inp.blur(); f.querySelector('[data-a=guardar]').click(); } };
+        });
+    }
+    async function _ftCambiar(k, n) {
+        const d = _ftDatos[k];
+        if (_ftOcupado) return false;
+        if (!Number.isInteger(n) || n < 1) { _ftMsg('Poné un número entero.', 'err'); return false; }
+        if (d.maximo && n > d.maximo) { _ftMsg(`Mercado Libre permite hasta ${d.maximo} en ${_FT_NOM[k]}.`, 'err'); return false; }
+        if (n === d.capacidad) { _ftMsg(`${_FT_NOM[k]} ya está en ${n}.`); return true; }
+        _ftOcupado = true;
+        const sec = document.getElementById('flexTopeSec');
+        sec.querySelectorAll('button,input[type=number]').forEach(b => b.disabled = true);
+        _ftMsg(`Cambiando ${_FT_NOM[k]} a ${n}…`);
+        let bien = false;
+        try {
+            const r = await _histPost('/api/flex-tope', { cuenta: k, capacidad: n }, true);
+            if (!r.ok) throw new Error(r.error || 'Mercado Libre no lo aceptó');
+            bien = true;
+            _ftMsg(`✓ ${_FT_NOM[k]}: pasó de ${r.antes} a ${r.ahora}.`, 'ok');
+        } catch (e) { _ftMsg('No se pudo: ' + (e.message || e), 'err'); }
+        _ftOcupado = false;
+        if (document.activeElement && sec.contains(document.activeElement)) document.activeElement.blur();
+        await cargarFlexTope(true);
+        sec.querySelectorAll('button,input[type=number]').forEach(b => b.disabled = false);
+        return bien;
+    }
+    async function _ftDejar(k) {
+        try {
+            const r = await _histPost('/api/flex-tope', { cuenta: k, dejar: true }, true);
+            if (!r.ok) throw new Error(r.error || 'error');
+            _ftMsg(`Listo: ${_FT_NOM[k]} queda en ${_ftDatos[k].capacidad}.`, 'ok');
+        } catch (e) { _ftMsg('No se pudo: ' + (e.message || e), 'err'); }
+        cargarFlexTope(true);
+    }
+    // El cartel sale UNA vez por cada aviso (se recuerda en este celu); si hay de las dos cuentas, de a uno
+    function _ftCartel() {
+        const modal = document.getElementById('flexTopeModal');
+        if (modal.classList.contains('open')) return;
+        let vistos = []; try { vistos = JSON.parse(localStorage.getItem('ft_vistos') || '[]'); } catch (e) {}
+        const k = Object.keys(_FT_NOM).find(c => _ftDatos[c] && _ftDatos[c].ev && !vistos.includes(c + _ftDatos[c].ev.id));
+        if (!k) return;
+        const d = _ftDatos[k], ev = d.ev, n = d.baja ? Math.min(d.baja.de, d.maximo || d.baja.de) : 0, puede = n > d.capacidad;
+        modal.classList.toggle('ft-bien', ev.tipo === 'puede');
+        document.getElementById('ftTitulo').innerHTML = ev.tipo === 'baja' ? '⚠️ BAJÓ EL MÁXIMO<br>DE FLEX' : '✅ YA PODÉS SUBIR<br>EL FLEX';
+        document.getElementById('ftCuerpo').innerHTML = `<div class="hc-cuenta"><div class="hc-cuenta-nom ${k}">${_FT_NOM[k]}</div>` +
+            (ev.tipo === 'baja'
+                ? `<div class="ft-de"><s>${ev.de}</s> → ${ev.a}</div><div class="hc-sub">envíos por día. Si no lo cambiaste vos, te lo redujo Mercado Libre.${puede ? '' : ' Todavía no deja subirlo: te aviso cuando se pueda.'}</div>`
+                : `<div class="ft-de">${d.capacidad} → ${n}</div><div class="hc-sub">Mercado Libre ahora permite hasta ${ev.max} envíos por día.</div>`) + `</div>`;
+        const cerrar = () => {
+            try { localStorage.setItem('ft_vistos', JSON.stringify([...vistos, k + ev.id].slice(-20))); } catch (e) {}
+            modal.classList.remove('open');
+        };
+        const bs = document.getElementById('ftSubir'), be = document.getElementById('ftEntendido');
+        bs.style.display = puede ? '' : 'none'; bs.disabled = be.disabled = false; bs.textContent = `Subir a ${n}`;
+        be.textContent = puede ? 'Ahora no' : 'Entendido 👍';
+        be.onclick = () => { cerrar(); _ftCartel(); };
+        bs.onclick = async () => {
+            bs.disabled = be.disabled = true; bs.textContent = 'Subiendo…';
+            const bien = await _ftCambiar(k, n);
+            if (bien) { bs.textContent = `✓ ${_FT_NOM[k]} quedó en ${n}`; setTimeout(() => { cerrar(); _ftCartel(); }, 1400); }
+            else { bs.disabled = be.disabled = false; bs.textContent = 'Reintentar'; document.getElementById('ftCuerpo').insertAdjacentHTML('beforeend', `<div class="av-msg err">${escHtml(document.getElementById('ftMsg').textContent)}</div>`); }
+        };
+        modal.classList.add('open');
     }
 
     // ══════════════════════════════════════════════
@@ -7980,7 +8169,7 @@
 
     function inicializarAjustes() {
         const modal = document.getElementById('settingsModal');
-        document.getElementById('gearBtn').onclick = () => { sincronizarControles(); modal.classList.add('open'); _avPintar(); };
+        document.getElementById('gearBtn').onclick = () => { sincronizarControles(); modal.classList.add('open'); _avPintar(); _ftMsg(''); cargarFlexTope(true); };
         document.getElementById('settingsClose').onclick = () => modal.classList.remove('open');
         modal.onclick = e => { if (e.target === modal) modal.classList.remove('open'); };
 
