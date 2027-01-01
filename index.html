@@ -2160,6 +2160,47 @@
         .vel-chart-bars { margin-top: 30px; }
         @media (max-width: 374px) { .hero .hero-datos .hd { flex: 1 1 42%; } .pq-lbl { font-size: 13px; } .card-horario { font-size: 13px; } }
 
+        /* ════ Celular: todo en un pantallazo (S22). Arriba las cuentas, abajo el total; el resto en "Más datos" ════ */
+        .hero-tipos, .mas-btn { display: none; }
+        @media (max-width: 819px) {
+            body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+            body > .content { order: 1; } body > .hero { order: 2; } body > .proy-linea { order: 3; } body > .proy-panel { order: 4; } body > .status-row { order: 5; }
+            .header { padding-top: calc(7px + env(safe-area-inset-top, 0px)); padding-bottom: 7px; }
+            .dias-fila { padding: 8px 10px; } .dias { gap: 6px; } .dia { min-height: 40px; padding: 0 10px; }
+            .content { padding: 0 10px; }
+
+            .cuenta-card { padding: 9px 10px 8px; margin-bottom: 8px; }
+            .cuenta-card:not(.total) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+            .cuenta-card > * { flex: 1 1 100%; min-width: 0; }
+            .cuenta-card > .card-header-row { flex: 0 0 auto; margin: 0; gap: 9px; }
+            .cuenta-card .ventas-mini { font-size: 0; } .cuenta-card .ventas-mini b { font-size: 20px; }
+            .cuenta-card > .card-horario, .cuenta-card > .card-horario.expandible { flex: 1 1 0; min-height: 40px; margin: 0; padding: 2px 20px 2px 0; background: none; font-size: 13px; gap: 0; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; justify-content: center; line-height: 1.3; text-align: right; }
+            .card-horario .hor-main { flex: none; } .hor-viejo, .col-chip-l2 { flex-basis: auto; font-size: 12px; } .hor-corte { font-size: 12px; }
+            .card-horario.expandible .hor-chevron { right: 2px; top: 11px; }
+            .cuenta-card .tipo-grid { margin: 6px 0 0; gap: 8px; } .tipo-box { padding: 7px 6px; }
+            .tipo-num { font-size: 32px; line-height: 1.1; } .tipo-uni { font-size: 12px; margin: 0; } .tipo-lbl { margin: 0; }
+            .cuenta-card > .expand-hint { flex: 0 0 auto; margin: 2px 0 0 !important; } .expand-hint button { font-size: 13px; min-height: 36px; padding: 0 4px; }
+            .cuenta-card > .buffered-row, .expand-hint + .buffered-row { flex: 1 1 0; margin: 2px 0 0; padding: 0; min-height: 36px; display: flex; align-items: center; justify-content: center; border: 0; text-align: center; }
+            .cuenta-card > .expand-hint + .buffered-row { justify-content: flex-end; text-align: right; }
+            .buffered-row .pr-uni { display: none; }
+            .cuenta-card > .error-badge { margin-top: 6px; }
+            .cuenta-card.total { display: none; }
+
+            .hero { padding: 0 10px; } .hero-caja { padding: 9px 10px; }
+            .hero-falta { margin-bottom: 8px; }
+            .hero-uno { gap: 11px; } .hero-number { font-size: 42px; line-height: 1; }
+            .hero-tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; } .hero:not(.abierto) .imp { display: none; }
+            .hero-tipos button, .tipo-box, .hero-number { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+            body:not(.mas) .hero-avg { display: none; } .hero-sub { font-size: 14px; }
+            .hero-tipos button { min-height: 38px; border: 0; border-radius: 9px; background: var(--surface-2); color: var(--muted-2); font-size: 14px; cursor: pointer; }
+            .hero-tipos b { color: var(--text); font-size: 17px; margin-left: 3px; }
+            .mas-btn { display: block; width: 100%; min-height: 40px; border: 0; background: none; color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer; }
+            .mas-btn em { font-style: normal; color: var(--orange); }
+            body:not(.mas) .hero-datos, body:not(.mas) .proy-linea, body:not(.mas) .proy-panel { display: none !important; }
+            .hero-datos { flex-wrap: wrap; } .hero .hero-datos .hd { flex: 1 1 42%; }
+            .proy-linea { padding: 0 10px 10px; }
+            .status-row { padding-top: 2px; }
+        }
     </style>
 </head>
 <body>
@@ -2186,6 +2227,7 @@
             </div>
             <button class="hero-ver" id="heroVer" style="display:none">Ver lista</button>
         </div>
+        <div class="hero-tipos" id="heroTipos"></div>
         <div class="hero-datos">
             <div class="hd hero-tiempo" id="heroTiempo" style="display:none"><b class="ht-val" id="heroTiempoVal">—</b><span>de trabajo</span></div>
             <div class="hd hero-rates-mini" id="heroRatesMini" style="display:none">
@@ -2202,6 +2244,7 @@
         <div class="adel-chip" id="heroAdel" style="display:none" onclick="event.stopPropagation(); toggleAdelantadas()"></div>
         <div id="heroCachedBadge" style="display:none" class="hero-cached-badge">⚡ datos en caché</div>
         </div>
+        <button class="mas-btn" id="masBtn" aria-expanded="false" onclick="toggleMas()">Más datos ▾</button>
     </div>
 
     <div id="staleWarning" class="stale-warning">⚠️ Horarios desactualizados · recargá ventas</div>
@@ -4526,7 +4569,8 @@
         Object.keys(newSnap).forEach(k => {
             const delta = (newSnap[k] || 0) - (oldSnap[k] || 0);
             if (!delta) return;
-            const box = document.querySelector(`[data-fly="${k}"]`);
+            let box = document.querySelector(`[data-fly="${k}"]`);
+            if (box && !box.offsetParent) box = document.querySelector(`#heroTipos [data-tot="${k}"]`);   // celular: el total está abajo
             if (!box) return;
             flyDelta(box, delta);
             box.classList.remove('flash-pos', 'flash-neg');
@@ -4633,6 +4677,17 @@
     }
 
     // Un botón por cada día que tenga paquetes (con cuántos hay para imprimir) + Todos + Hoy.
+    // Celular: tiempo, ventas por hora, impresos y proyección van guardados en "Más datos"
+    function pintarMas() {
+        const ab = document.body.classList.contains('mas'), b = document.getElementById('masBtn');
+        b.setAttribute('aria-expanded', ab);
+        b.innerHTML = ab ? 'Menos datos ▴' : `Más datos${window._masEsc ? ` · <em>${window._masEsc} Flex a escanear</em>` : ''} ▾`;
+    }
+    window.toggleMas = function() {
+        document.body.classList.toggle('mas');
+        pintarMas();
+        if (document.body.classList.contains('mas')) document.getElementById('masBtn').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
     window.elegirDia = function(modo) {
         window._diaFiltroModo = modo;
         prevReadySnapshot = null;   // cambiar de día no es una novedad: sin los "+N" volando
@@ -5020,7 +5075,7 @@
             const resto = Math.max(0, (total?.n || 0) - sumado.n);
             return `<div class="buffered-row proc-on" ${abrir}>⏳ +${sumado.n} en procesamiento · ${sumado.u}u${resto ? ` · ${resto} sin sumar` : ''}</div>`;
         }
-        if (total && total.n > 0) return `<div class="buffered-row" ${abrir}>⏳ ${total.n} en procesamiento · ${total.u} unidades ›</div>`;
+        if (total && total.n > 0) return `<div class="buffered-row" ${abrir}>⏳ ${total.n} en procesamiento<span class="pr-uni">&nbsp;· ${total.u} unidades</span>&nbsp;›</div>`;
         return '';
     }
 
@@ -5100,11 +5155,16 @@
         if (!heroNumEl._dtWired) {
             heroNumEl._dtWired = true;
             heroNumEl.style.cursor = 'pointer';
-            heroNumEl.title = 'Ver todos los paquetes';
+            heroNumEl.title = 'Dos toques o mantener apretado: ver todos los paquetes';
             heroNumEl.style.userSelect = 'none';
             heroNumEl.style.webkitUserSelect = 'none';
             const abrirTodos = () => abrirDesgloseReady('Total:todos', window._readyDesglose, 'resumen');
-            heroNumEl.addEventListener('click', abrirTodos);
+            let lp = null;
+            const soltar = () => clearTimeout(lp);
+            heroNumEl.addEventListener('pointerdown', () => { soltar(); lp = setTimeout(abrirTodos, 500); });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => heroNumEl.addEventListener(ev, soltar));
+            heroNumEl.addEventListener('contextmenu', e => e.preventDefault());
+            heroNumEl.addEventListener('dblclick', e => { e.preventDefault(); abrirTodos(); });
             document.getElementById('heroVer').addEventListener('click', abrirTodos);
         }
         document.getElementById('heroSub').textContent =
@@ -5167,6 +5227,13 @@
         }
         heroEl.classList.toggle('con-esc', !!PREFS.verEscanear); // corre el título para que no se pisen
 
+        // Celular: Flex y Colecta de las dos cuentas juntas, al lado del total
+        document.getElementById('heroTipos').innerHTML = [['flex', '🏍️ Flex'], ['colecta', '📦 Colecta']].map(([t, n]) =>
+            `<button data-tot="Total:${t}" onclick="document.getElementById('hero').classList.toggle('abierto')">${n} <b>${sum('ready', t)}</b></button>`).join('') +
+            ['flex', 'colecta'].map(t => `<button class="imp" data-tot="Total:${t}">Ya impresos <b>${sum('printed', t)}</b></button>`).join('');
+        window._masEsc = PREFS.verEscanear ? escFlex : 0;
+        pintarMas();
+
         // ── TIEMPO DE TRABAJO ACTUAL ──
         const totalPendienteAhora = totReady + sum('printed', 'total');
         const minAhora = calcTiempoPrep(totalPendienteAhora);
@@ -5203,7 +5270,7 @@
                 ${hor.chip}
                 ${hor.panel}
                 ${r.error
-                    ? `<div class="error-badge"><b>No se pudo cargar ${c.nombre}</b><span>Sus paquetes no están sumados arriba.</span><button onclick="event.stopPropagation(); cargarTodo(false)">Reintentar</button></div>`
+                    ? `<div class="error-badge"><b>No se pudo cargar ${c.nombre}</b><span>Sus paquetes no están sumados en el total.</span><button onclick="event.stopPropagation(); cargarTodo(false)">Reintentar</button></div>`
                     : allClear
                         ? `<div class="all-clear-compact">✅ Todo al día</div>`
                         : `
@@ -5293,7 +5360,7 @@
         window._printedDesglose['Total:colecta'] = resultados.flatMap(r => r.printedColectaDetalle || []);
 
         function _wireDesgloseEl(el, mapName) {
-            const key = mapName === 'printed' ? el.dataset.printed : el.dataset.fly;
+            const key = el.dataset.tot || (mapName === 'printed' ? el.dataset.printed : el.dataset.fly);
             const getMap = () => mapName === 'printed' ? window._printedDesglose : window._readyDesglose;
             const abrir = () => abrirDesgloseReady(key, getMap());
 
@@ -5320,12 +5387,17 @@
             //  · para-imprimir: click corto se deja pasar (togglea la card como siempre)
             el.addEventListener('click', e => {
                 if (lpFired) { e.stopPropagation(); e.preventDefault(); lpFired = false; return; }
-                e.stopPropagation(); e.preventDefault(); abrir();   // un toque abre la lista (antes: mantener apretado)
+                if (mapName === 'printed') { e.stopPropagation(); e.preventDefault(); abrir(); }
             }, true);
+            // Doble toque: otra forma de abrir el detalle "para preparar"
+            if (mapName !== 'printed') {
+                el.addEventListener('dblclick', e => { e.stopPropagation(); e.preventDefault(); abrir(); });
+            }
         }
 
         document.querySelectorAll('.tipo-box[data-fly]').forEach(el => _wireDesgloseEl(el, 'ready'));
         document.querySelectorAll('.tipo-box[data-printed]').forEach(el => _wireDesgloseEl(el, 'printed'));
+        document.querySelectorAll('#heroTipos [data-tot]').forEach(el => _wireDesgloseEl(el, el.classList.contains('imp') ? 'printed' : 'ready'));
 
         // Animar deltas solo en datos frescos (no al pintar desde caché).
         // (no con una ventana abierta: los "+N" volaban por ENCIMA de la lupa/desglose)
