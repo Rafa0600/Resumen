@@ -4,8 +4,8 @@
   "description": "Dashboard de despachos MercadoLibre",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0a0a0f",
-  "theme_color": "#0a0a0f",
+  "background_color": "#f2f4f6",
+  "theme_color": "#1d3a5f",
   "orientation": "portrait",
   "icons": [
     {
